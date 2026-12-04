@@ -1,6 +1,11 @@
 import { Type } from 'class-transformer';
 import { IsArray, IsIn, IsNumber, IsObject, IsOptional, IsString, Min, MinLength, ValidateNested, MaxLength } from 'class-validator';
 
+/** Catégories de produits finis IFRA (51e amendement). */
+export const IFRA_CATEGORY_CODES = [
+  '1', '2', '3', '4', '5A', '5B', '5C', '5D', '6', '7A', '7B', '8', '9', '10A', '10B', '11A', '11B', '12',
+];
+
 export class CreateFormulaLineDto {
   @IsString()
   materialId!: string;
@@ -35,6 +40,10 @@ export class CreateFormulaDto {
   @IsNumber()
   @Min(0)
   totalVolumeMl?: number | null;
+
+  @IsOptional()
+  @IsIn(IFRA_CATEGORY_CODES)
+  ifraCategory?: string | null;
 
   @IsOptional()
   @IsIn(['draft', 'completed'])

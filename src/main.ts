@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module.js';
-import { assertAuthConfigured } from './auth/token.js';
+import { assertAuthConfigured } from './auth/sdp-session.js';
 
 async function bootstrap() {
   assertAuthConfigured();
