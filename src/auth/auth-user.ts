@@ -18,7 +18,7 @@ export interface AuthUser {
 
 export const IS_PUBLIC_KEY = 'isPublic';
 
-/** Opens a route to signed-out visitors (login, sign-up). */
+/** Opens a route to callers without an SDP session (e.g. API-key routes). */
 export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 
 export const CurrentUser = createParamDecorator(
@@ -28,6 +28,6 @@ export const CurrentUser = createParamDecorator(
 
 export function assertAdmin(user: AuthUser): void {
   if (user.role !== 'admin') {
-    throw new ForbiddenException("Seul un administrateur de l'équipe peut faire cela.");
+    throw new ForbiddenException("Seul un administrateur SDP peut faire cela.");
   }
 }
