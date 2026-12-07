@@ -19,7 +19,9 @@ services:
       interval: 3s
       retries: 20
   backend:
-    build: .
+    build:
+      context: .
+      target: dev
     container_name: lylolab-back
     restart: unless-stopped
     env_file: .env
