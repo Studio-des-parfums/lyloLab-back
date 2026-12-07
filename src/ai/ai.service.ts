@@ -307,6 +307,32 @@ function collectSources(response: OpenAI.Responses.Response): ChatSource[] {
   return [...sources.values()];
 }
 
+const normalizeForEcho = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9%]+/g, ' ')
+    .trim();
+
+/** Length of a verbatim run that a real dictation would not share with the prompt. */
+const ECHO_WINDOW = 40;
+
+/**
+ * True when the transcription copies a long stretch of the prompt word for
+ * word: what the model produces when the audio holds no speech. Naming a
+ * few materials stays far below that length.
+ */
+function echoesPrompt(text: string, prompt: string): boolean {
+  const out = normalizeForEcho(text);
+  if (out.length < ECHO_WINDOW) return false;
+  const source = normalizeForEcho(prompt);
+  for (let i = 0; i + ECHO_WINDOW <= out.length; i += 10) {
+    if (source.includes(out.slice(i, i + ECHO_WINDOW))) return true;
+  }
+  return false;
+}
+
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
@@ -516,17 +542,21 @@ export class AiService {
           ? 'wav'
           : 'webm';
 
+    const prompt =
+      'Échange avec un assistant de formulation de parfum (facettes, ' +
+      'notes de tête, de cœur, de fond, IFRA, dosages en pourcentage). ' +
+      `Matières premières : ${vocabulary}`;
+
     try {
       const result = await client.audio.transcriptions.create({
         file: await toFile(audio, `voice.${extension}`, { type: mimetype }),
         model: process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-transcribe',
         language: 'fr',
-        prompt:
-          'Échange avec un assistant de formulation de parfum (facettes, ' +
-          'notes de tête, de cœur, de fond, IFRA, dosages en pourcentage). ' +
-          `Matières premières : ${vocabulary}`,
+        prompt,
       });
-      return { text: result.text.trim() };
+      const text = result.text.trim();
+      // On silence the model tends to recite its prompt: never return that.
+      return { text: echoesPrompt(text, prompt) ? '' : text };
     } catch (err) {
       throw this.requestError(err);
     }
