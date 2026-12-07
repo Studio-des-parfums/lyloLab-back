@@ -127,6 +127,8 @@ model Formula {
   facets        Json?
   adjustments   Json?
   totalVolumeMl Float?   @map("total_volume_ml")
+  // Catégorie IFRA du produit fini (1, 2, 3, 4, 5A…12) : obligatoire pour finaliser.
+  ifraCategory  String?  @map("ifra_category") @db.VarChar(3)
   source        String   @default("user")
   status        String   @default("draft")
   createdAt     DateTime @default(now()) @map("created_at")

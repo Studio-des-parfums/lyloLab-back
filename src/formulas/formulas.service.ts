@@ -172,6 +172,7 @@ export class FormulasService {
           facets: dto.facets,
           adjustments: dto.adjustments,
           totalVolumeMl: dto.totalVolumeMl ?? null,
+          ifraCategory: dto.ifraCategory ?? null,
           source: 'user',
           status: dto.status ?? 'draft',
           projectId,
@@ -218,6 +219,7 @@ export class FormulasService {
         facets: dto.facets,
         adjustments: dto.adjustments,
         ...(dto.totalVolumeMl !== undefined ? { totalVolumeMl: dto.totalVolumeMl } : {}),
+        ...(dto.ifraCategory !== undefined ? { ifraCategory: dto.ifraCategory } : {}),
         ...(dto.status ? { status: dto.status } : {}),
         ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
         lines: {
@@ -237,7 +239,12 @@ export class FormulasService {
   }
 
   async updateStatus(teamId: string, id: string, dto: UpdateFormulaStatusDto) {
-    await this.findOne(teamId, id);
+    const existing = await this.findOne(teamId, id);
+    if (dto.status === 'completed' && !existing.ifraCategory) {
+      throw new BadRequestException(
+        'Choisissez la catégorie IFRA du produit avant de finaliser la formule.',
+      );
+    }
     return this.prisma.formula.update({
       where: { id },
       data: { status: dto.status },
