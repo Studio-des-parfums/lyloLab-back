@@ -20,6 +20,7 @@ model Team {
   formulas            Formula[]
   regulations         Regulation[]
   stabilityTests      StabilityTest[]
+  stabilityResults    StabilityResult[]
   facetDefinitions    FacetDefinition[]
   referencePerfumes   ReferencePerfume[]
   materialNotes       MaterialNote[]
@@ -95,6 +96,8 @@ model Material {
   stocks            MaterialStock[]
   regulationEntries RegulationEntry[]
   notes             MaterialNote[]
+  stabilityTests    StabilityTest[]
+  stabilityResults  StabilityResult[]
 
   teamId String @map("team_id")
   team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
@@ -138,6 +141,7 @@ model Formula {
 
   lines          FormulaLine[]
   stabilityTests StabilityTest[]
+  stabilityResults StabilityResult[]
   references     ReferencePerfume[]
   materializedAs Material?          @relation("FormulaAsMaterial")
 
@@ -353,14 +357,20 @@ model StabilityTest {
   dailyNotes   StabilityDailyNote[]
   watchers     StabilityWatcher[]
 
-  formulaId String  @map("formula_id")
-  formula   Formula @relation(fields: [formulaId], references: [id], onDelete: Cascade)
+  results      StabilityResult[]
+
+  // Tested subject: a formula or a raw material, exactly one of the two.
+  formulaId  String?   @map("formula_id")
+  formula    Formula?  @relation(fields: [formulaId], references: [id], onDelete: Cascade)
+  materialId String?   @map("material_id")
+  material   Material? @relation(fields: [materialId], references: [id], onDelete: Cascade)
 
   teamId String @map("team_id")
   team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
 
   @@index([teamId])
   @@index([formulaId])
+  @@index([materialId])
   @@index([campaignId])
   @@map("stability_tests")
 }
@@ -721,4 +731,39 @@ model Notification {
 
   @@index([userId, readAt])
   @@map("notifications")
+}
+
+/// Stability result recorded on a formula or a raw material at the end of a
+/// test. Versioned by subject and condition: the latest recorded is current,
+/// older ones stay as history and one of them can be made current again.
+model StabilityResult {
+  id             String   @id @default(uuid())
+  condition      String
+  conditionLabel String?  @map("condition_label")
+  // conform | minor | non_conform
+  conclusion     String
+  // conform | slight | altered, worst observation of the test.
+  worstGrade     String?  @map("worst_grade")
+  summary        String?  @db.Text
+  startDate      DateTime @map("start_date")
+  endDate        DateTime @map("end_date")
+  isCurrent      Boolean  @default(true) @map("is_current")
+  authorName     String   @map("author_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  testId String?        @map("test_id")
+  test   StabilityTest? @relation(fields: [testId], references: [id], onDelete: SetNull)
+
+  formulaId  String?   @map("formula_id")
+  formula    Formula?  @relation(fields: [formulaId], references: [id], onDelete: Cascade)
+  materialId String?   @map("material_id")
+  material   Material? @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  teamId String @map("team_id")
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+  @@index([formulaId, condition])
+  @@index([materialId, condition])
+  @@map("stability_results")
 }

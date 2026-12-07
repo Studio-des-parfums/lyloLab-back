@@ -12,6 +12,7 @@ import type {
   DailyNoteDto,
   WatchersDto,
   ObservationDto,
+  RecordResultDto,
   RisksDto,
   UpdateTestDto,
 } from './dto/stability.dto.js';
@@ -43,6 +44,11 @@ const startOfToday = () => {
 
 const testInclude = {
   formula: { select: { id: true, name: true, status: true } },
+  material: { select: { id: true, name: true } },
+  results: {
+    select: { id: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' as const }],
+  },
   observations: {
     orderBy: [{ observedAt: 'asc' as const }],
     include: {
@@ -53,6 +59,15 @@ const testInclude = {
   createdBy: { select: { id: true, name: true } },
   watchers: { select: { user: { select: { id: true, name: true } } } },
 };
+
+/**
+ * Results of the same condition replace one another. Free « other » tests are
+ * only the same condition when their label matches.
+ */
+const sameCondition = (r: { condition: string; conditionLabel: string | null }) =>
+  r.condition === 'other'
+    ? { condition: r.condition, conditionLabel: r.conditionLabel }
+    : { condition: r.condition };
 
 @Injectable()
 export class StabilityService {
@@ -88,7 +103,12 @@ export class StabilityService {
         appearance: string;
       }[];
     },
-  >(test: T) {
+  >(
+    test: T & {
+      formula: { id: string; name: string } | null;
+      material: { id: string; name: string } | null;
+    },
+  ) {
     const checkpoints = checkpointsOf(
       test.startDate,
       test.checkpoints,
@@ -100,6 +120,14 @@ export class StabilityService {
     const grades = test.observations.map(observationGrade);
     return {
       ...test,
+      // What is tested, whether a formula or a raw material.
+      subject: test.material
+        ? { type: 'material' as const, id: test.material.id, name: test.material.name }
+        : {
+            type: 'formula' as const,
+            id: test.formula?.id ?? '',
+            name: test.formula?.name ?? 'Formule supprimée',
+          },
       checkpointList: checkpoints,
       nextCheckpoint: pending[0] ?? null,
       overdueCount: pending.filter((c) => c.dueDate.getTime() < today).length,
@@ -126,12 +154,13 @@ export class StabilityService {
 
   async listTests(
     teamId: string,
-    filters: { formulaId?: string; status?: string },
+    filters: { formulaId?: string; materialId?: string; status?: string },
   ) {
     const tests = await this.prisma.stabilityTest.findMany({
       where: {
         teamId,
         ...(filters.formulaId ? { formulaId: filters.formulaId } : {}),
+        ...(filters.materialId ? { materialId: filters.materialId } : {}),
         ...(filters.status ? { status: filters.status } : {}),
       },
       include: testInclude,
@@ -164,7 +193,7 @@ export class StabilityService {
           .filter((c) => !c.done && c.dueDate.getTime() < horizon)
           .map((c) => ({
             testId: t.id,
-            formula: t.formula,
+            subject: t.subject,
             condition: t.condition,
             conditionLabel: t.conditionLabel,
             base: t.base,
@@ -196,11 +225,22 @@ export class StabilityService {
   }
 
   async createCampaign(user: AuthUser, dto: CreateCampaignDto) {
-    const formula = await this.prisma.formula.findFirst({
-      where: { id: dto.formulaId, teamId: user.teamId },
-      select: { id: true },
-    });
-    if (!formula) throw new NotFoundException('Formule introuvable');
+    if (!!dto.formulaId === !!dto.materialId) {
+      throw new BadRequestException('Choisissez une formule ou une matière première à tester.');
+    }
+    if (dto.formulaId) {
+      const formula = await this.prisma.formula.findFirst({
+        where: { id: dto.formulaId, teamId: user.teamId },
+        select: { id: true },
+      });
+      if (!formula) throw new NotFoundException('Formule introuvable');
+    } else {
+      const material = await this.prisma.material.findFirst({
+        where: { id: dto.materialId, teamId: user.teamId },
+        select: { id: true },
+      });
+      if (!material) throw new NotFoundException('Matière introuvable');
+    }
     const campaignId = randomUUID();
     const watcherIds = await this.teamUserIds(
       user.teamId,
@@ -210,7 +250,8 @@ export class StabilityService {
       data: dto.conditions.map((c) => ({
         campaignId,
         teamId: user.teamId,
-        formulaId: dto.formulaId,
+        formulaId: dto.formulaId ?? null,
+        materialId: dto.materialId ?? null,
         condition: c.condition,
         conditionLabel: c.conditionLabel?.trim() || null,
         base: dto.base ?? 'alcohol',
@@ -232,7 +273,97 @@ export class StabilityService {
         data: tests.flatMap((t) => watcherIds.map((userId) => ({ testId: t.id, userId }))),
       });
     }
-    return this.listTests(user.teamId, { formulaId: dto.formulaId });
+    return this.listTests(user.teamId, {
+      formulaId: dto.formulaId,
+      materialId: dto.materialId,
+    });
+  }
+
+  // ── Results ───────────────────────────────────────────────────────────
+
+  /**
+   * Records the outcome of a finished test on its formula or raw material.
+   * It becomes the current result for that condition; the previous ones are
+   * kept as history.
+   */
+  async recordResult(user: AuthUser, testId: string, dto: RecordResultDto) {
+    const test = await this.getTest(user.teamId, testId);
+    if (test.status !== 'completed') {
+      throw new BadRequestException("Le test n'est pas terminé.");
+    }
+    const subject = test.materialId
+      ? { materialId: test.materialId }
+      : { formulaId: test.formulaId };
+    const lastObservation = test.observations.at(-1);
+    await this.prisma.$transaction([
+      this.prisma.stabilityResult.updateMany({
+        where: {
+          teamId: user.teamId,
+          ...subject,
+          ...sameCondition(test),
+          isCurrent: true,
+        },
+        data: { isCurrent: false },
+      }),
+      this.prisma.stabilityResult.create({
+        data: {
+          teamId: user.teamId,
+          ...subject,
+          testId,
+          condition: test.condition,
+          conditionLabel: test.conditionLabel,
+          conclusion: dto.conclusion,
+          worstGrade: test.worstGrade,
+          summary: dto.summary?.trim() || null,
+          startDate: test.startDate,
+          endDate: lastObservation?.observedAt ?? new Date(),
+          authorName: user.name,
+        },
+      }),
+      this.prisma.stabilityTest.update({
+        where: { id: testId },
+        data: { conclusion: dto.conclusion },
+      }),
+    ]);
+    return this.getTest(user.teamId, testId);
+  }
+
+  /** Every recorded result of a formula or raw material, latest first. */
+  listResults(teamId: string, filters: { formulaId?: string; materialId?: string }) {
+    if (!filters.formulaId && !filters.materialId) {
+      throw new BadRequestException('formulaId ou materialId requis.');
+    }
+    return this.prisma.stabilityResult.findMany({
+      where: {
+        teamId,
+        ...(filters.formulaId ? { formulaId: filters.formulaId } : {}),
+        ...(filters.materialId ? { materialId: filters.materialId } : {}),
+      },
+      orderBy: [{ condition: 'asc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  /** Makes an older result the current one for its condition. */
+  async restoreResult(teamId: string, id: string) {
+    const result = await this.prisma.stabilityResult.findFirst({ where: { id, teamId } });
+    if (!result) throw new NotFoundException('Résultat introuvable');
+    await this.prisma.$transaction([
+      this.prisma.stabilityResult.updateMany({
+        where: {
+          teamId,
+          formulaId: result.formulaId,
+          materialId: result.materialId,
+          ...sameCondition(result),
+          isCurrent: true,
+        },
+        data: { isCurrent: false },
+      }),
+      this.prisma.stabilityResult.update({ where: { id }, data: { isCurrent: true } }),
+    ]);
+    return this.listResults(teamId, {
+      formulaId: result.formulaId ?? undefined,
+      materialId: result.materialId ?? undefined,
+    });
   }
 
   private async ensureTest(teamId: string, id: string) {

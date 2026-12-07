@@ -38,10 +38,15 @@ export class CampaignConditionDto {
   checkpoints!: number[];
 }
 
-/** Launches one test per condition on a formula. */
+/** Launches one test per condition on a formula or on a raw material. */
 export class CreateCampaignDto {
+  @ValidateIf((o: CreateCampaignDto) => !o.materialId)
   @IsUUID()
-  formulaId!: string;
+  formulaId?: string;
+
+  @ValidateIf((o: CreateCampaignDto) => !o.formulaId)
+  @IsUUID()
+  materialId?: string;
 
   @IsOptional()
   @IsIn(BASE_CODES)
@@ -180,4 +185,14 @@ export class RiskLineDto {
   @IsOptional()
   @IsNumber()
   percent?: number | null;
+}
+
+/** Records the outcome of a finished test on its formula or raw material. */
+export class RecordResultDto {
+  @IsIn(['conform', 'minor', 'non_conform'])
+  conclusion!: string;
+
+  @IsOptional()
+  @IsString()
+  summary?: string;
 }
