@@ -112,6 +112,7 @@ export class StabilityRemindersService {
       where: { status: 'in_progress' },
       include: {
         formula: { select: { name: true } },
+        material: { select: { name: true } },
         observations: { select: { day: true } },
         createdBy: { select: { id: true, name: true, email: true } },
         watchers: { include: { user: { select: { id: true, name: true, email: true } } } },
@@ -152,7 +153,7 @@ export class StabilityRemindersService {
           const dueDate = c.dueDate.toISOString().slice(0, 10);
           entry.items.push({
             testId: t.id,
-            formula: t.formula.name,
+            formula: t.material?.name ?? t.formula?.name ?? 'Formule supprimée',
             condition:
               t.condition === 'other' && t.conditionLabel
                 ? t.conditionLabel

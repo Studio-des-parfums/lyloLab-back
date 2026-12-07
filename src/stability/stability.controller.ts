@@ -22,6 +22,7 @@ import {
   CreateCampaignDto,
   DailyNoteDto,
   ObservationDto,
+  RecordResultDto,
   RisksDto,
   UpdateTestDto,
   WatchersDto,
@@ -72,8 +73,36 @@ export class StabilityController {
     @CurrentUser() user: AuthUser,
     @Query('formulaId') formulaId?: string,
     @Query('status') status?: string,
+    @Query('materialId') materialId?: string,
   ) {
-    return this.stability.listTests(user.teamId, { formulaId, status });
+    return this.stability.listTests(user.teamId, {
+      formulaId,
+      materialId,
+      status,
+    });
+  }
+
+  @Post('tests/:id/result')
+  recordResult(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: RecordResultDto,
+  ) {
+    return this.stability.recordResult(user, id, dto);
+  }
+
+  @Get('results')
+  listResults(
+    @CurrentUser() user: AuthUser,
+    @Query('formulaId') formulaId?: string,
+    @Query('materialId') materialId?: string,
+  ) {
+    return this.stability.listResults(user.teamId, { formulaId, materialId });
+  }
+
+  @Post('results/:id/restore')
+  restoreResult(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.stability.restoreResult(user.teamId, id);
   }
 
   @Post('tests')
