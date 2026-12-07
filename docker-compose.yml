@@ -1,5 +1,5 @@
-# Base MySQL locale pour le développement (copie de la base Railway).
-name: bdd-lylolab
+# Backend + base MySQL locale pour le développement (copie de la base Railway).
+name: lylolab
 services:
   mysql:
     image: mysql:8.4
@@ -14,5 +14,33 @@ services:
       - "3308:3306"
     volumes:
       - bdd-lylolab-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ulylo", "-plylo"]
+      interval: 3s
+      retries: 20
+  backend:
+    build: .
+    container_name: lylolab-back
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: 3000
+      DATABASE_URL: mysql://lylo:lylo@mysql:3306/lylo_lab
+    ports:
+      - "3000:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: sync
+          path: ./src
+          target: /app/src
+        - action: rebuild
+          path: ./package.json
+        - action: rebuild
+          path: ./prisma/schema.prisma
 volumes:
   bdd-lylolab-data:
+    # Nom figé : conserve les données créées sous l’ancien nom de projet.
+    name: bdd-lylolab_bdd-lylolab-data
