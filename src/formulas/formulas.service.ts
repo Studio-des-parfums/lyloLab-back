@@ -11,7 +11,7 @@ import type { CreateFormulaDto } from './dto/create-formula.dto.js';
 import type { UpdateFormulaStatusDto } from './dto/update-formula-status.dto.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { parseIfraLimitPercent } from './ifra-limit.js';
-import { nextFormulaCode, randomFormulaPrefix } from './formula-code.js';
+import { formulaMonth, nextFormulaCode, nextMonthlyPrefix } from './formula-code.js';
 
 interface MaterialRegulatory {
   ifraLimit?: string | number;
@@ -110,8 +110,22 @@ export class FormulasService {
   }
 
   async create(user: AuthUser, dto: CreateFormulaDto) {
+    await this.assertReferences(user.teamId, dto);
+    // Deux créations simultanées peuvent viser le même index du mois : la contrainte unique
+    // (team_id, code) en refuse une, qu'on rejoue avec l'index suivant.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.createOnce(user, dto);
+      } catch (err) {
+        const duplicateCode =
+          err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+        if (!duplicateCode || attempt >= 3) throw err;
+      }
+    }
+  }
+
+  private async createOnce(user: AuthUser, dto: CreateFormulaDto) {
     const teamId = user.teamId;
-    await this.assertReferences(teamId, dto);
 
     return this.prisma.$transaction(async (tx) => {
       let rootFormulaId: string | null = null;
@@ -124,7 +138,7 @@ export class FormulasService {
       let code: string;
 
       if (!dto.versionOfId) {
-        code = `${await this.uniquePrefix(tx, teamId)}-1`;
+        code = `${await this.nextPrefix(tx, teamId)}-1`;
       } else {
         const source = await tx.formula.findFirst({
           where: { id: dto.versionOfId, teamId },
@@ -145,7 +159,7 @@ export class FormulasService {
         const existing = new Set(lineageCodes.map((f) => f.code).filter((c): c is string => !!c));
         code = sourceCode
           ? nextFormulaCode(sourceCode, existing)
-          : `${await this.uniquePrefix(tx, teamId)}-${version}`;
+          : `${await this.nextPrefix(tx, teamId)}-${version}`;
         if (dto.projectId === undefined) projectId = source.projectId;
         // La description (résultat visé) est commune à toute la lignée.
         const root = await tx.formula.findFirst({
@@ -182,6 +196,7 @@ export class FormulasService {
             create: dto.lines.map((line) => ({
               materialId: line.materialId,
               quantity: line.quantity,
+              concentration: line.concentration ?? null,
             })),
           },
         },
@@ -194,15 +209,16 @@ export class FormulasService {
     });
   }
 
-  /** Préfixe XXX-XXX encore libre dans l'équipe. */
-  private async uniquePrefix(tx: Prisma.TransactionClient, teamId: string): Promise<string> {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const prefix = randomFormulaPrefix();
-      const taken = await tx.formula.count({ where: { teamId, code: { startsWith: `${prefix}-` } } });
-      if (taken === 0) return prefix;
-    }
-    throw new ConflictException("Impossible de générer un identifiant de formule, réessayez.");
+  /** Préfixe « AAAA-MM-0000 » suivant dans l'équipe (index remis à 1 chaque mois). */
+  private async nextPrefix(tx: Prisma.TransactionClient, teamId: string): Promise<string> {
+    const month = formulaMonth(new Date());
+    const codes = await tx.formula.findMany({
+      where: { teamId, code: { startsWith: `${month}-` } },
+      select: { code: true },
+    });
+    return nextMonthlyPrefix(month, codes.map((f) => f.code).filter((c): c is string => !!c));
   }
+
 
   async update(teamId: string, id: string, dto: CreateFormulaDto) {
     const existing = await this.findOne(teamId, id);
@@ -227,6 +243,7 @@ export class FormulasService {
           create: dto.lines.map((line) => ({
             materialId: line.materialId,
             quantity: line.quantity,
+            concentration: line.concentration ?? null,
           })),
         },
       },

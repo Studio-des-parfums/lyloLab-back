@@ -44,7 +44,7 @@ describe('formula versions', () => {
     const { service } = setup({});
     const created = (await service.create(user, dto)) as unknown as { version: number; rootFormulaId: null };
     expect(created).toMatchObject({ version: 1, rootFormulaId: null });
-    expect((created as unknown as { code: string }).code).toMatch(/^\d{3}-\d{3}-1$/);
+    expect((created as unknown as { code: string }).code).toMatch(/^\d{4}-\d{2}-0001-1$/);
   });
 
   it('creates v2 from v1 and inherits the project', async () => {
