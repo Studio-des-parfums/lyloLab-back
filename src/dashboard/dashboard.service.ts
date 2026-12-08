@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parseIfraLimitPercent } from '../formulas/ifra-limit.js';
+import { sanitizeWidgets, type DashboardWidget } from './dashboard-layout.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Formulas ending within this many days show up in the deadlines block.
@@ -271,5 +272,20 @@ export class DashboardService {
       regulatory: allRegulatory.slice(0, REGULATORY_LIMIT),
       regulatoryTotal: allRegulatory.length,
     };
+  }
+
+  async getLayout(userId: string): Promise<{ widgets: DashboardWidget[] | null }> {
+    const layout = await this.prisma.dashboardLayout.findUnique({ where: { userId } });
+    return { widgets: layout ? sanitizeWidgets(layout.widgets as unknown[]) : null };
+  }
+
+  async saveLayout(userId: string, input: unknown[]): Promise<{ widgets: DashboardWidget[] }> {
+    const widgets = sanitizeWidgets(input);
+    await this.prisma.dashboardLayout.upsert({
+      where: { userId },
+      create: { userId, widgets: widgets as unknown as object[] },
+      update: { widgets: widgets as unknown as object[] },
+    });
+    return { widgets };
   }
 }
