@@ -9,6 +9,10 @@ import {
   MinLength,
 } from 'class-validator';
 
+/** Naturalité d'une matière ; « accord » n'en fait pas partie (il se déduit de l'origine). */
+export const MATERIAL_NATURES = ['natural', 'organic', 'nature_identical', 'synthetic'] as const;
+export type MaterialNature = (typeof MATERIAL_NATURES)[number];
+
 export class UpdateMaterialDto {
   @IsOptional()
   @IsString()
@@ -44,8 +48,8 @@ export class UpdateMaterialDto {
   origin?: 'natural' | 'synthetic';
 
   @IsOptional()
-  @IsIn(['natural', 'synthetic'])
-  nature?: 'natural' | 'synthetic' | null;
+  @IsIn(MATERIAL_NATURES)
+  nature?: MaterialNature | null;
 
   @IsOptional()
   @IsString()

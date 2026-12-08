@@ -45,7 +45,7 @@ export const IMPORT_FIELDS: ImportField[] = [
   },
   { key: 'casNumber', label: 'N° CAS', aliases: ['CAS', 'N° CAS', 'Numéro CAS', 'CAS number', 'CAS No'], hint: 'ex. 78-70-6' },
   { key: 'family', label: 'Famille', aliases: ['Famille', 'Famille olfactive', 'Family'] },
-  { key: 'nature', label: 'Nature', aliases: ['Nature', 'Origine', 'Type'], hint: 'Naturelle ou Synthétique' },
+  { key: 'nature', label: 'Nature', aliases: ['Nature', 'Origine', 'Type'], hint: 'Naturelle, Bio, Naturidentique ou Synthétique' },
   {
     key: 'sensation',
     label: 'Description olfactive',

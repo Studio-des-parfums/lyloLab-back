@@ -38,6 +38,38 @@ export class MaterialsService {
     private readonly regulations: RegulationsService,
   ) {}
 
+  async createMinimal(teamId: string, input: { name: string; casNumber?: string | null }[]) {
+    // Un même nom ne donne qu'une MP (le nom est unique dans l'équipe).
+    const wanted = new Map<string, { name: string; casNumber: string | null }>();
+    for (const m of input) {
+      const name = m.name.trim();
+      if (name && !wanted.has(name.toLowerCase())) {
+        wanted.set(name.toLowerCase(), { name, casNumber: m.casNumber?.trim() || null });
+      }
+    }
+    const names = [...wanted.values()].map((m) => m.name);
+    const existing = await this.prisma.material.findMany({ where: { teamId, name: { in: names } }, select: { name: true } });
+    const taken = new Set(existing.map((m) => m.name.toLowerCase()));
+    const toCreate = [...wanted.values()].filter((m) => !taken.has(m.name.toLowerCase()));
+
+    if (toCreate.length > 0) {
+      await this.prisma.material.createMany({
+        data: toCreate.map((m) => ({ teamId, name: m.name, casNumber: m.casNumber, descriptors: {}, source: 'formula-import' })),
+        skipDuplicates: true,
+      });
+      const created = await this.prisma.material.findMany({
+        where: { teamId, name: { in: toCreate.map((m) => m.name) } },
+        select: { id: true },
+      });
+      // Avec un CAS, la réglementation connue (IFRA, allergènes) peut déjà être rattachée.
+      await this.regulations.sync(teamId, created.map((m) => m.id));
+    }
+    return this.prisma.material.findMany({
+      where: { teamId, name: { in: names } },
+      include: { stocks: { orderBy: { id: 'asc' } } },
+    });
+  }
+
   findAll(teamId: string, search?: string) {
     return this.prisma.material.findMany({
       where: { teamId, ...(search ? { name: { contains: search } } : {}) },
