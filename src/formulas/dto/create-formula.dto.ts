@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsNumber, IsObject, IsOptional, IsString, Min, MinLength, ValidateNested, MaxLength } from 'class-validator';
+import { IsArray, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, Min, MinLength, ValidateNested, MaxLength } from 'class-validator';
 
 /** Catégories de produits finis IFRA (51e amendement). */
 export const IFRA_CATEGORY_CODES = [
@@ -13,6 +13,13 @@ export class CreateFormulaLineDto {
   @IsNumber()
   @Min(0)
   quantity!: number;
+
+  /** Concentration (%) de la matière telle qu'utilisée, saisie à la main. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  concentration?: number | null;
 }
 
 export class CreateFormulaDto {

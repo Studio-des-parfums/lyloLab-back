@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  BadRequestException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -18,6 +19,16 @@ import {
 } from './formula-changes.js';
 import { MessageFieldStream } from './message-stream.js';
 import { needsWebSearch } from './web-search-intent.js';
+import {
+  DEFAULT_IMPORT_MODEL,
+  EXTRACTION_INSTRUCTIONS,
+  FORMULA_SCHEMA,
+  sanitizeExtraction,
+  type ExtractedFormula,
+} from './formula-extraction.js';
+
+/** Au-delà, un tableur est tronqué (≈ quelques milliers de lignes). */
+const MAX_IMPORT_TEXT = 200_000;
 import {
   CATALOG_TOOL,
   CATALOG_TOOL_NAME,
@@ -559,6 +570,48 @@ export class AiService {
       return { text: echoesPrompt(text, prompt) ? '' : text };
     } catch (err) {
       throw this.requestError(err);
+    }
+  }
+
+  /**
+   * Lit une formule dans un document quelconque et la renvoie au format attendu par l'import.
+   * Tableurs et textes : `text` (lu par le navigateur). PDF et images : `file`.
+   */
+  async extractFormula(
+    input: { text?: string; file?: { buffer: Buffer; mimetype: string; originalname: string } },
+  ): Promise<ExtractedFormula> {
+    const client = this.getClient();
+    const content: OpenAI.Responses.ResponseInputContent[] = [];
+    if (input.text?.trim()) {
+      content.push({ type: 'input_text', text: input.text.slice(0, MAX_IMPORT_TEXT) });
+    }
+    if (input.file) {
+      const dataUrl = `data:${input.file.mimetype};base64,${input.file.buffer.toString('base64')}`;
+      content.push(
+        input.file.mimetype === 'application/pdf'
+          ? { type: 'input_file', filename: input.file.originalname, file_data: dataUrl }
+          : { type: 'input_image', image_url: dataUrl, detail: 'high' },
+      );
+    }
+    if (content.length === 0) throw new BadRequestException('Aucun contenu à analyser.');
+
+    let response: OpenAI.Responses.Response;
+    try {
+      response = await client.responses.create({
+        model: process.env.OPENAI_IMPORT_MODEL || DEFAULT_IMPORT_MODEL,
+        instructions: EXTRACTION_INSTRUCTIONS,
+        input: [{ role: 'user', content }],
+        text: {
+          format: { type: 'json_schema', name: 'formula_import', schema: FORMULA_SCHEMA, strict: true },
+        },
+      });
+    } catch (err) {
+      throw this.requestError(err);
+    }
+    try {
+      return sanitizeExtraction(JSON.parse(response.output_text));
+    } catch {
+      throw new BadGatewayException("L'IA n'a pas renvoyé une formule lisible. Réessayez.");
     }
   }
 

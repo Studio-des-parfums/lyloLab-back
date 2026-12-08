@@ -12,6 +12,7 @@ import type { Response } from 'express';
 import { CurrentUser, type AuthUser } from '../auth/auth-user.js';
 import { AiService } from './ai.service.js';
 import { ChatDto } from './dto/chat.dto.js';
+import { IMPORT_MIME_TYPES } from './formula-extraction.js';
 
 @Controller('ai')
 export class AiController {
@@ -60,5 +61,21 @@ export class AiController {
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     }
     res.end();
+  }
+
+  /**
+   * Import de formule par l'IA : champ « text » (tableur converti, texte) et/ou fichier « file » (PDF, image).
+   */
+  @Post('formula-import')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  importFormula(
+    @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname: string } | undefined,
+    @Body('text') text: string | undefined,
+  ) {
+    if (file && !(IMPORT_MIME_TYPES as readonly string[]).includes(file.mimetype)) {
+      throw new BadRequestException('Format non pris en charge : PDF, PNG, JPEG ou WebP.');
+    }
+    if (!file && !text?.trim()) throw new BadRequestException('Aucun fichier reçu.');
+    return this.aiService.extractFormula({ text, file });
   }
 }

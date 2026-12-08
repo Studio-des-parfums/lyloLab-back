@@ -1,3 +1,4 @@
+import type { MaterialNature } from '../dto/update-material.dto.js';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -43,7 +44,7 @@ interface ImportedStock {
 interface ImportedMaterial {
   name: string;
   text: Partial<Record<TextField, string>>;
-  nature?: 'natural' | 'synthetic';
+  nature?: MaterialNature;
   subjectivePower?: number;
   descriptors: Record<string, number>;
   ifraLimit?: string;
@@ -117,12 +118,17 @@ function parseIfraLimit(value: unknown, warnings: string[]): string | undefined 
   return text;
 }
 
-function parseNature(value: unknown, warnings: string[]): 'natural' | 'synthetic' | undefined {
+export function parseNature(value: unknown, warnings: string[]): MaterialNature | undefined {
   const text = cleanText(value);
   if (!text) return undefined;
+  // Dans cet ordre : « naturidentique » contient « nat », « bio » peut accompagner « naturel ».
+  if (/identi/i.test(text)) return 'nature_identical';
+  if (/\bbio|organi/i.test(text)) return 'organic';
   if (/synth/i.test(text)) return 'synthetic';
   if (/nat/i.test(text)) return 'natural';
-  warnings.push(`Nature « ${text} » non reconnue (attendu : Naturelle ou Synthétique).`);
+  warnings.push(
+    `Nature « ${text} » non reconnue (attendu : Naturelle, Bio, Naturidentique ou Synthétique).`,
+  );
   return undefined;
 }
 

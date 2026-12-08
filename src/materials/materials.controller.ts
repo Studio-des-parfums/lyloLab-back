@@ -23,6 +23,7 @@ interface UploadedImportFile {
   buffer: Buffer;
 }
 import { UpdateMaterialDto } from './dto/update-material.dto.js';
+import { CreateMinimalMaterialsDto } from './dto/create-minimal-materials.dto.js';
 import {
   CreateMaterialStockDto,
   UpdateMaterialStockDto,
@@ -52,6 +53,12 @@ export class MaterialsController {
     // Multer reads the file name as latin1; browsers send it as UTF-8.
     const fileName = Buffer.from(file.originalname, 'latin1').toString('utf8');
     return this.importService.import(user.teamId, fileName, file.buffer, apply === 'true');
+  }
+
+  /** Crée des MP avec leur nom seul ; une MP du même nom déjà présente est réutilisée. */
+  @Post('minimal')
+  createMinimal(@CurrentUser() user: AuthUser, @Body() dto: CreateMinimalMaterialsDto) {
+    return this.materialsService.createMinimal(user.teamId, dto.materials);
   }
 
   @Get()
