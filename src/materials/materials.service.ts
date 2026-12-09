@@ -2,9 +2,11 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { EmbeddingsService } from '../embeddings/embeddings.service.js';
 import { RegulationsService } from '../regulations/regulations.service.js';
 import type { UpdateMaterialDto } from './dto/update-material.dto.js';
 import type {
@@ -36,6 +38,8 @@ export class MaterialsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly regulations: RegulationsService,
+    // Optionnel : absent des tests unitaires.
+    @Optional() private readonly embeddings?: EmbeddingsService,
   ) {}
 
   async createMinimal(teamId: string, input: { name: string; casNumber?: string | null }[]) {
@@ -63,6 +67,7 @@ export class MaterialsService {
       });
       // Avec un CAS, la réglementation connue (IFRA, allergènes) peut déjà être rattachée.
       await this.regulations.sync(teamId, created.map((m) => m.id));
+      this.embeddings?.requestSync(teamId);
     }
     return this.prisma.material.findMany({
       where: { teamId, name: { in: names } },
@@ -177,6 +182,7 @@ export class MaterialsService {
       if (dto.regulatory !== undefined || dto.flavorRestriction !== undefined) {
         await this.regulations.sync(teamId, [id]);
       }
+      this.embeddings?.requestSync(teamId);
       return updated;
     } catch (err) {
       if (

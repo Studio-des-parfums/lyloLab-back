@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser, type AuthUser } from '../auth/auth-user.js';
 import { MaterialsService } from './materials.service.js';
+import { EmbeddingsService } from '../embeddings/embeddings.service.js';
 import { MaterialsImportService } from './import/materials-import.service.js';
 import { MAX_IMPORT_BYTES, importFormat } from './import/import-format.js';
 
@@ -34,6 +35,7 @@ export class MaterialsController {
   constructor(
     private readonly materialsService: MaterialsService,
     private readonly importService: MaterialsImportService,
+    private readonly embeddings: EmbeddingsService,
   ) {}
 
   @Get('import/format')
@@ -59,6 +61,20 @@ export class MaterialsController {
   @Post('minimal')
   createMinimal(@CurrentUser() user: AuthUser, @Body() dto: CreateMinimalMaterialsDto) {
     return this.materialsService.createMinimal(user.teamId, dto.materials);
+  }
+
+  /**
+   * Recherche par le sens (« un boisé crémeux, alternative au santal ») : identifiants des MP
+   * du labo les plus proches, avec leur score de similarité (0 à 1), les plus proches d'abord.
+   */
+  @Get('semantic-search')
+  async semanticSearch(@CurrentUser() user: AuthUser, @Query('q') q?: string, @Query('limit') limit?: string) {
+    const query = q?.trim() ?? '';
+    if (!query) return [];
+    if (query.length > 500) throw new BadRequestException('Recherche trop longue (500 caractères maximum).');
+    const max = Math.min(Math.max(Number(limit) || 30, 1), 100);
+    const hits = await this.embeddings.search(user.teamId, query, ['material'], max);
+    return hits.map((h) => ({ id: h.sourceId, score: Math.round(h.score * 1000) / 1000 }));
   }
 
   @Get()
