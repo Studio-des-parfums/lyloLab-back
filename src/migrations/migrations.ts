@@ -22,13 +22,14 @@ export interface MigrationConnection {
   record(name: string): Promise<unknown>;
 }
 
-// Erreurs MySQL « existe déjà » : instruction déjà appliquée à la main, on continue.
-const ALREADY_APPLIED_ERRNO = [1050 /* table */, 1060 /* colonne */, 1061 /* index */];
-const ALREADY_APPLIED_MESSAGE = /already exists|Duplicate column name|Duplicate key name/i;
+// Erreurs PostgreSQL « existe déjà » : instruction déjà appliquée à la main, on continue.
+// 42P07 relation (table, index), 42701 colonne, 42710 objet (contrainte, extension).
+const ALREADY_APPLIED_CODES = ['42P07', '42701', '42710'];
+const ALREADY_APPLIED_MESSAGE = /already exists/i;
 
 function isAlreadyApplied(err: unknown): boolean {
-  const e = err as { errno?: number; code?: unknown; message?: string; meta?: unknown };
-  if (typeof e?.errno === 'number' && ALREADY_APPLIED_ERRNO.includes(e.errno)) return true;
+  const e = err as { code?: unknown; message?: string; meta?: unknown };
+  if (typeof e?.code === 'string' && ALREADY_APPLIED_CODES.includes(e.code)) return true;
   const text = `${e?.message ?? ''} ${JSON.stringify(e?.meta ?? '')}`;
   return ALREADY_APPLIED_MESSAGE.test(text);
 }
@@ -93,6 +94,6 @@ export function prismaMigrationConnection(prisma: {
       (await prisma.$queryRawUnsafe<{ name: string }[]>('SELECT name FROM schema_migrations')).map(
         (row) => row.name,
       ),
-    record: (name) => prisma.$executeRawUnsafe('INSERT INTO schema_migrations (name) VALUES (?)', name),
+    record: (name) => prisma.$executeRawUnsafe('INSERT INTO schema_migrations (name) VALUES ($1)', name),
   };
 }

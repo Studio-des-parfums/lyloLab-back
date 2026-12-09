@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 model Team {
@@ -211,6 +211,9 @@ model Project {
   name        String
   clientId    String    @map("client_id")
   description String?   @db.Text
+  // Colonnes héritées de la base MySQL, conservées (non utilisées par le code).
+  startDate   DateTime? @map("start_date")
+  endDate     DateTime? @map("end_date")
   createdAt   DateTime  @default(now()) @map("created_at")
 
   client   Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
@@ -466,7 +469,7 @@ model StabilityPhoto {
   // Key of the file in the R2 bucket.
   storageKey String?  @map("storage_key")
   // Legacy: photos stored in the DB before R2 (null once migrated).
-  data       Bytes?   @db.MediumBlob
+  data       Bytes?   @db.ByteA
   createdAt  DateTime @default(now()) @map("created_at")
 
   observationId String               @map("observation_id")
