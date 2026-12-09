@@ -1,21 +1,20 @@
-# Backend + base MySQL locale pour le développement (copie de la base Railway).
+# Backend + base PostgreSQL (pgvector) locale pour le développement (copie de la base Railway).
 name: lylolab
 services:
-  mysql:
-    image: mysql:8.4
-    container_name: bdd-lylolab
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: bdd-lylolab-pg
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: lylo
-      MYSQL_DATABASE: lylo_lab
-      MYSQL_USER: lylo
-      MYSQL_PASSWORD: lylo
+      POSTGRES_DB: lylo_lab
+      POSTGRES_USER: lylo
+      POSTGRES_PASSWORD: lylo
     ports:
-      - "3308:3306"
+      - "5433:5432"
     volumes:
-      - bdd-lylolab-data:/var/lib/mysql
+      - bdd-lylolab-pg-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ulylo", "-plylo"]
+      test: ["CMD", "pg_isready", "-U", "lylo", "-d", "lylo_lab"]
       interval: 3s
       retries: 20
   backend:
@@ -27,11 +26,11 @@ services:
     env_file: .env
     environment:
       PORT: 3000
-      DATABASE_URL: mysql://lylo:lylo@mysql:3306/lylo_lab
+      DATABASE_URL: postgresql://lylo:lylo@postgres:5432/lylo_lab
     ports:
       - "3000:3000"
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
     develop:
       watch:
@@ -43,6 +42,4 @@ services:
         - action: rebuild
           path: ./prisma/schema.prisma
 volumes:
-  bdd-lylolab-data:
-    # Nom figé : conserve les données créées sous l’ancien nom de projet.
-    name: bdd-lylolab_bdd-lylolab-data
+  bdd-lylolab-pg-data:

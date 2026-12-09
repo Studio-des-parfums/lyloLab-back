@@ -72,7 +72,7 @@ export class MaterialsService {
 
   findAll(teamId: string, search?: string) {
     return this.prisma.material.findMany({
-      where: { teamId, ...(search ? { name: { contains: search } } : {}) },
+      where: { teamId, ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}) },
       include: { stocks: { orderBy: { id: 'asc' } } },
       orderBy: { name: 'asc' },
     });

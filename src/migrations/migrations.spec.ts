@@ -34,7 +34,7 @@ describe('applyMigrations', () => {
 
   it('ignore une colonne déjà ajoutée à la main', async () => {
     const { conn, recorded } = fakeConnection([], {
-      [ALTER]: Object.assign(new Error("Duplicate column name 'ifra_category'"), { errno: 1060 }),
+      [ALTER]: Object.assign(new Error('column "ifra_category" of relation "formulas" already exists'), { code: '42701' }),
     });
     await expect(applyMigrations(conn, [{ name: '001_x', sql: `${ALTER};` }])).resolves.toEqual(['001_x']);
     expect(recorded).toEqual(['001_x']);
@@ -43,14 +43,14 @@ describe('applyMigrations', () => {
   it('reconnaît l’erreur emballée par Prisma (message seulement)', async () => {
     const { conn } = fakeConnection([], {
       [ALTER]: Object.assign(new Error('Raw query failed'), {
-        meta: { message: "Duplicate column name 'ifra_category'" },
+        meta: { message: 'column "ifra_category" of relation "formulas" already exists' },
       }),
     });
     await expect(applyMigrations(conn, [{ name: '001_x', sql: ALTER }])).resolves.toEqual(['001_x']);
   });
 
   it('s’arrête sur une vraie erreur sans enregistrer la migration', async () => {
-    const { conn, recorded } = fakeConnection([], { [ALTER]: new Error("Table 'formulas' doesn't exist") });
+    const { conn, recorded } = fakeConnection([], { [ALTER]: new Error('relation "formulas" does not exist') });
     await expect(applyMigrations(conn, [{ name: '001_x', sql: ALTER }])).rejects.toThrow(/001_x/);
     expect(recorded).toEqual([]);
   });

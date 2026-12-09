@@ -7,13 +7,13 @@
  *   npx --yes tsx scripts/migrate-photos-to-r2.ts --apply
  */
 import 'dotenv/config';
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { StorageService } from '../src/storage/storage.service.js';
 
 const apply = process.argv.includes('--apply');
 const prisma = new PrismaClient({
-  adapter: new PrismaMariaDb(process.env.DATABASE_URL!),
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
 });
 const storage = new StorageService();
 
