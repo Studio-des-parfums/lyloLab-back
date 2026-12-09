@@ -35,7 +35,13 @@ import {
   searchCatalog,
 } from './catalog-tool.js';
 
-const DEFAULT_MODEL = 'gpt-6-astra';
+const DEFAULT_MODEL = 'openai/gpt-6-astra';
+const DEFAULT_TRANSCRIBE_MODEL = 'openai/gpt-4o-transcribe';
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+// OpenRouter's server-side web search (replaces OpenAI's built-in `web_search`).
+const WEB_SEARCH_TOOL = {
+  type: 'openrouter:web_search',
+} as unknown as OpenAI.Responses.Tool;
 const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'low';
 // Descriptors are scored 0-9 in the catalog; only the salient ones are sent.
 const SALIENT_DESCRIPTOR_MIN = 4;
@@ -352,12 +358,15 @@ export class AiService {
   constructor(private readonly prisma: PrismaService) {}
 
   private getClient(): OpenAI {
-    if (!process.env.OPENAI_API_KEY) {
+    if (!process.env.OPENROUTER_API_KEY) {
       throw new ServiceUnavailableException(
-        "L'assistant IA n'est pas configuré : ajoutez OPENAI_API_KEY dans backend/.env puis redémarrez le serveur.",
+        "L'assistant IA n'est pas configuré : ajoutez OPENROUTER_API_KEY dans backend/.env puis redémarrez le serveur.",
       );
     }
-    this.client ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    this.client ??= new OpenAI({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseURL: process.env.OPENROUTER_BASE_URL || OPENROUTER_BASE_URL,
+    });
     return this.client;
   }
 
@@ -474,10 +483,10 @@ export class AiService {
     const latest = dto.messages[dto.messages.length - 1];
 
     const params = {
-      model: process.env.OPENAI_MODEL || DEFAULT_MODEL,
+      model: process.env.OPENROUTER_MODEL || DEFAULT_MODEL,
       reasoning: {
         effort:
-          (process.env.OPENAI_REASONING_EFFORT as
+          (process.env.OPENROUTER_REASONING_EFFORT as
             ReasoningEffort | undefined) || DEFAULT_REASONING_EFFORT,
       },
       instructions: INSTRUCTIONS,
@@ -491,9 +500,9 @@ export class AiService {
       // reference (an existing perfume, a brand, a trend…).
       tools: [
         CATALOG_TOOL,
-        ...(process.env.OPENAI_WEB_SEARCH !== 'false' &&
+        ...(process.env.OPENROUTER_WEB_SEARCH !== 'false' &&
         needsWebSearch(latest.content)
-          ? [{ type: 'web_search' as const }]
+          ? [WEB_SEARCH_TOOL]
           : []),
       ] as OpenAI.Responses.Tool[],
       text: {
@@ -561,7 +570,7 @@ export class AiService {
     try {
       const result = await client.audio.transcriptions.create({
         file: await toFile(audio, `voice.${extension}`, { type: mimetype }),
-        model: process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-transcribe',
+        model: process.env.OPENROUTER_TRANSCRIBE_MODEL || DEFAULT_TRANSCRIBE_MODEL,
         language: 'fr',
         prompt,
       });
@@ -598,7 +607,7 @@ export class AiService {
     let response: OpenAI.Responses.Response;
     try {
       response = await client.responses.create({
-        model: process.env.OPENAI_IMPORT_MODEL || DEFAULT_IMPORT_MODEL,
+        model: process.env.OPENROUTER_IMPORT_MODEL || DEFAULT_IMPORT_MODEL,
         instructions: EXTRACTION_INSTRUCTIONS,
         input: [{ role: 'user', content }],
         text: {
@@ -617,7 +626,7 @@ export class AiService {
 
   private requestError(err: unknown): BadGatewayException {
     this.logger.error(
-      'OpenAI request failed',
+      'OpenRouter request failed',
       err instanceof Error ? err.stack : err,
     );
     const detail =
@@ -639,7 +648,7 @@ export class AiService {
     try {
       parsed = JSON.parse(outputText);
     } catch {
-      this.logger.error(`Unparseable OpenAI output: ${outputText}`);
+      this.logger.error(`Unparseable model output: ${outputText}`);
       throw new BadGatewayException(
         "La réponse de l'assistant IA est illisible, réessayez.",
       );
@@ -697,7 +706,7 @@ export class AiService {
     let response: OpenAI.Responses.Response;
     try {
       response = await client.responses.create({
-        model: process.env.OPENAI_MODEL || DEFAULT_MODEL,
+        model: process.env.OPENROUTER_MODEL || DEFAULT_MODEL,
         reasoning: { effort: 'low' },
         instructions: `Tu es l'assistant de la bibliothèque olfactive de Lylo Lab. Recherche sur le web le parfum de référence demandé (parfum existant, marque, tendance) : marque, année, parfumeur, famille olfactive, pyramide (notes de tête, de cœur, de fond) et une courte description. Utilise uniquement des informations trouvées dans tes sources ; mets null ou une liste vide si une information est introuvable.
 Classe-le dans une famille ou sous-famille de la classification de la Société Française des Parfumeurs, en donnant son code : ${familyText}.
@@ -706,7 +715,7 @@ Puis propose une interprétation avec les matières du catalogue ci-dessous (nom
 Catalogue :
 ${catalogText}`,
         input: query,
-        tools: [{ type: 'web_search' }],
+        tools: [WEB_SEARCH_TOOL],
         text: {
           format: {
             type: 'json_schema',
@@ -774,7 +783,7 @@ ${catalogText}`,
   /**
    * Yields the message text as it is generated. When the model calls the
    * catalog tool, the tool runs here and the conversation continues in a new
-   * request chained with previous_response_id.
+   * request that resends the whole conversation (OpenRouter is stateless).
    */
   async *chatStream(
     teamId: string,
@@ -786,7 +795,6 @@ ${catalogText}`,
       const { params, catalog } = await this.buildRequest(teamId, dto);
 
       let input: OpenAI.Responses.ResponseInput = params.input;
-      let previousResponseId: string | undefined;
 
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         let stream: AsyncIterable<OpenAI.Responses.ResponseStreamEvent>;
@@ -795,9 +803,6 @@ ${catalogText}`,
             {
               ...params,
               input,
-              ...(previousResponseId
-                ? { previous_response_id: previousResponseId }
-                : {}),
               ...(round === MAX_TOOL_ROUNDS - 1
                 ? { tool_choice: 'none' as const }
                 : {}),
@@ -814,14 +819,34 @@ ${catalogText}`,
         let outputText = '';
         let completed: OpenAI.Responses.Response | null = null;
         try {
-          for await (const event of stream) {
-            if (event.type === 'response.output_text.delta') {
+          for await (const raw of stream) {
+            // OpenRouter documents some event names that differ from OpenAI's
+            // (content_part.delta, response.done): accept both spellings.
+            const event = raw as unknown as {
+              type: string;
+              delta?: unknown;
+              item?: { type?: string };
+              response?: OpenAI.Responses.Response;
+            };
+            if (
+              (event.type === 'response.output_text.delta' ||
+                event.type === 'response.content_part.delta') &&
+              typeof event.delta === 'string'
+            ) {
               outputText += event.delta;
               const text = message.push(event.delta);
               if (text) yield { type: 'delta', text };
-            } else if (event.type === 'response.web_search_call.in_progress') {
+            } else if (
+              event.type === 'response.web_search_call.in_progress' ||
+              (event.type === 'response.output_item.added' &&
+                event.item?.type === 'web_search_call')
+            ) {
               yield { type: 'status', status: 'search' };
-            } else if (event.type === 'response.completed') {
+            } else if (
+              (event.type === 'response.completed' ||
+                event.type === 'response.done') &&
+              event.response
+            ) {
               completed = event.response;
             } else if (
               event.type === 'response.failed' ||
@@ -853,15 +878,18 @@ ${catalogText}`,
         }
 
         yield { type: 'status', status: 'catalog' };
-        previousResponseId = completed.id;
-        input = calls.map((call) => ({
-          type: 'function_call_output' as const,
-          call_id: call.call_id,
-          output:
-            call.name === CATALOG_TOOL_NAME
-              ? this.runCatalogTool(catalog, call.arguments)
-              : `Outil inconnu : ${call.name}`,
-        }));
+        input = [
+          ...input,
+          ...calls,
+          ...calls.map((call) => ({
+            type: 'function_call_output' as const,
+            call_id: call.call_id,
+            output:
+              call.name === CATALOG_TOOL_NAME
+                ? this.runCatalogTool(catalog, call.arguments)
+                : `Outil inconnu : ${call.name}`,
+          })),
+        ];
       }
       throw new BadGatewayException(
         "L'assistant IA n'a pas terminé sa réponse, réessayez.",
