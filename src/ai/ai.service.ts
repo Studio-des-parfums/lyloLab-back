@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import OpenAI, { toFile } from 'openai';
@@ -30,10 +31,15 @@ import {
 /** Au-delà, un tableur est tronqué (≈ quelques milliers de lignes). */
 const MAX_IMPORT_TEXT = 200_000;
 import {
-  CATALOG_TOOL,
   CATALOG_TOOL_NAME,
+  catalogTool,
   searchCatalog,
+  semanticCatalogEnabled,
 } from './catalog-tool.js';
+import { EmbeddingsService } from '../embeddings/embeddings.service.js';
+
+/** Matières remontées par le sens à chaque appel de l'outil catalogue. */
+const SEMANTIC_CATALOG_LIMIT = 30;
 
 const DEFAULT_MODEL = 'openai/gpt-6-astra';
 const DEFAULT_TRANSCRIBE_MODEL = 'openai/gpt-4o-transcribe';
@@ -355,7 +361,10 @@ export class AiService {
   private readonly logger = new Logger(AiService.name);
   private client: OpenAI | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly embeddings?: EmbeddingsService,
+  ) {}
 
   private getClient(): OpenAI {
     if (!process.env.OPENROUTER_API_KEY) {
@@ -499,7 +508,7 @@ export class AiService {
       // Web search is slow: only offered when the user refers to an outside
       // reference (an existing perfume, a brand, a trend…).
       tools: [
-        CATALOG_TOOL,
+        catalogTool(this.semanticCatalog),
         ...(process.env.OPENROUTER_WEB_SEARCH !== 'false' &&
         needsWebSearch(latest.content)
           ? [WEB_SEARCH_TOOL]
@@ -519,17 +528,52 @@ export class AiService {
     return { params, catalog };
   }
 
-  private runCatalogTool(
+  private get semanticCatalog(): boolean {
+    return semanticCatalogEnabled() && !!this.embeddings?.enabled;
+  }
+
+  private async runCatalogTool(
+    teamId: string,
     catalog: CatalogMaterial[],
     rawArguments: string,
-  ): string {
-    let args: { facettes?: string[] | null; mots_cles?: string[] | null } = {};
+  ): Promise<string> {
+    let args: {
+      facettes?: string[] | null;
+      mots_cles?: string[] | null;
+      description?: string | null;
+    } = {};
     try {
       args = JSON.parse(rawArguments || '{}');
     } catch {
       /* invalid arguments: fall back to the whole catalog */
     }
-    const materials = searchCatalog(catalog, args, SALIENT_DESCRIPTOR_MIN);
+    const noFilter =
+      !args.facettes?.length && !args.mots_cles?.length && !args.description?.trim();
+    // Le catalogue entier ne tient pas dans le contexte d'un grand labo : on exige un critère.
+    if (noFilter && this.semanticCatalog) {
+      return "Le catalogue est trop grand pour être envoyé en entier. Relance la recherche avec une description d'odeur (et au besoin des facettes ou mots-clés), une recherche par partie de la formule.";
+    }
+    let semanticIds: string[] = [];
+    if (args.description?.trim() && this.semanticCatalog) {
+      try {
+        const hits = await this.embeddings!.search(
+          teamId,
+          args.description,
+          ['material'],
+          SEMANTIC_CATALOG_LIMIT,
+        );
+        semanticIds = hits.map((h) => h.sourceId);
+      } catch (err) {
+        // La recherche par mots-clés et facettes suffit à répondre.
+        this.logger.warn(`Recherche par le sens indisponible : ${(err as Error).message}`);
+      }
+    }
+    const materials = searchCatalog(
+      catalog,
+      args,
+      SALIENT_DESCRIPTOR_MIN,
+      semanticIds,
+    );
     if (materials.length === 0)
       return 'Aucune matière trouvée pour ces critères.';
     return materials.map(describeMaterial).join('\n');
@@ -878,18 +922,17 @@ ${catalogText}`,
         }
 
         yield { type: 'status', status: 'catalog' };
-        input = [
-          ...input,
-          ...calls,
-          ...calls.map((call) => ({
+        const outputs = await Promise.all(
+          calls.map(async (call) => ({
             type: 'function_call_output' as const,
             call_id: call.call_id,
             output:
               call.name === CATALOG_TOOL_NAME
-                ? this.runCatalogTool(catalog, call.arguments)
+                ? await this.runCatalogTool(teamId, catalog, call.arguments)
                 : `Outil inconnu : ${call.name}`,
           })),
-        ];
+        );
+        input = [...input, ...calls, ...outputs];
       }
       throw new BadGatewayException(
         "L'assistant IA n'a pas terminé sa réponse, réessayez.",
