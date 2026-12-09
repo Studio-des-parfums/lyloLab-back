@@ -1,6 +1,6 @@
 /** Extraction d'une formule depuis un fichier quelconque (tableur, PDF, photo, texte) par l'IA. */
 
-export const DEFAULT_IMPORT_MODEL = 'gpt-5.4-nano';
+export const DEFAULT_IMPORT_MODEL = 'openai/gpt-5.4-nano';
 
 /** Fichiers envoyés tels quels au modèle (les tableurs arrivent déjà en texte, lus par le navigateur). */
 export const IMPORT_MIME_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'] as const;
