@@ -3,9 +3,11 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { EmbeddingsService } from '../embeddings/embeddings.service.js';
 import { RegulationsService } from '../regulations/regulations.service.js';
 import type { CreateFormulaDto } from './dto/create-formula.dto.js';
 import type { UpdateFormulaStatusDto } from './dto/update-formula-status.dto.js';
@@ -57,6 +59,8 @@ export class FormulasService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly regulations: RegulationsService,
+    // Optionnel : absent des tests unitaires.
+    @Optional() private readonly embeddings?: EmbeddingsService,
   ) {}
 
   findAll(teamId: string, status?: 'draft' | 'completed', projectId?: string) {
@@ -339,6 +343,7 @@ export class FormulasService {
         },
       });
       await this.regulations.sync(teamId, [material.id]);
+      this.embeddings?.requestSync(teamId);
       return material;
     } catch (err) {
       if (

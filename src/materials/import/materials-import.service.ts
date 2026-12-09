@@ -1,7 +1,8 @@
 import type { MaterialNature } from '../dto/update-material.dto.js';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { EmbeddingsService } from '../../embeddings/embeddings.service.js';
 import { RegulationsService } from '../../regulations/regulations.service.js';
 import { readTables, type Table } from './file-readers.js';
 import {
@@ -310,6 +311,8 @@ export class MaterialsImportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly regulations: RegulationsService,
+    // Optionnel : absent des tests unitaires.
+    @Optional() private readonly embeddings?: EmbeddingsService,
   ) {}
 
   /** Reads the file and, when `apply` is true, creates or updates the materials. */
@@ -345,6 +348,7 @@ export class MaterialsImportService {
         }
       }
       await this.regulations.sync(teamId);
+      this.embeddings?.requestSync(teamId);
     }
 
     return {

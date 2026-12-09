@@ -27,6 +27,7 @@ model Team {
   blindTests          BlindTest[]
   apiKeys             ApiKey[]
   formulationRequests FormulationRequest[]
+  embeddings          Embedding[]
 
   @@map("teams")
 }
@@ -783,4 +784,25 @@ model StabilityResult {
   @@index([formulaId, condition])
   @@index([materialId, condition])
   @@map("stability_results")
+}
+
+/// Vecteurs de sens (recherche sémantique). Écrits et lus en SQL brut (type pgvector non géré par Prisma) :
+/// voir src/embeddings. team_id NULL = corpus commun à tous les labos.
+model Embedding {
+  id          String                       @id @default(uuid())
+  teamId      String?                      @map("team_id")
+  sourceType  String                       @map("source_type")
+  sourceId    String                       @map("source_id")
+  chunkIndex  Int                          @default(0) @map("chunk_index")
+  content     String                       @db.Text
+  contentHash String                       @map("content_hash")
+  model       String
+  embedding   Unsupported("vector(1536)")
+  updatedAt   DateTime                     @default(now()) @updatedAt @map("updated_at")
+
+  team Team? @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceType, sourceId, chunkIndex])
+  @@index([teamId, sourceType])
+  @@map("embeddings")
 }
