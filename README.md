@@ -25,6 +25,40 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## Base de données et recherche sémantique
+
+### PostgreSQL + pgvector
+
+- Base **PostgreSQL** avec l'extension **pgvector** (migration depuis MySQL le 2026-12-09, PR #10).
+- Accès via **Prisma** (`@prisma/adapter-pg`). Le type `vector` n'est pas géré par Prisma : la table `embeddings` est lue et écrite en SQL brut (`src/embeddings`).
+- **Local (toujours via Docker)** : `docker compose up -d` lance `bdd-lylolab-pg` (image `pgvector/pgvector:pg17`, port 5433) et le backend.
+- **Prod (Railway, projet `lylo-lab`)** : service `Postgres` (template pgvector) ; `lyloLab-back` a `DATABASE_URL=${{Postgres.DATABASE_URL}}`. L'ancien service `MySQL` est conservé temporairement pour un retour arrière.
+- **Migrations** : fichiers `migrations/NNN_*.sql` joués au démarrage (table `schema_migrations`). Ne jamais utiliser `prisma db push`. Pour changer le schéma : modifier `prisma/schema.prisma` **et** ajouter un fichier SQL (le générer avec `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`).
+- `scripts/migrate-mysql-to-postgres.ts` : script de la bascule MySQL → Postgres (schéma, copie, vérification des nombres de lignes). Gardé pour mémoire.
+- Postgres est **sensible à la casse** : pour une recherche textuelle Prisma, utiliser `mode: 'insensitive'`.
+
+### Recherche sémantique (embeddings)
+
+Permet de chercher par le sens (« un boisé crémeux, alternative au santal ») plutôt que par mots exacts.
+
+- **Ce n'est pas un chatbot** : aucun texte n'est généré, les résultats sont toujours des données réelles de la base.
+- **Modèle** : `text-embedding-3-small` d'OpenAI (1536 dimensions), variable `OPENAI_EMBEDDING_MODEL`, clé `OPENAI_API_KEY` (la même que l'assistant).
+- **Coût** : négligeable (≈ 1 centime pour indexer tout le catalogue, ≈ 0,00001 € par recherche).
+- **Données envoyées à OpenAI** : le texte des fiches indexées et les requêtes de recherche. Aujourd'hui seulement les matières premières. Avant d'indexer des données confidentielles des labos (formules, briefs), réévaluer un modèle auto-hébergé (ex. `multilingual-e5-small` via `@huggingface/transformers`) : pas d'envoi externe, mais 2 à 10 €/mois de RAM sur Railway et une qualité un peu moindre.
+
+Fonctionnement :
+
+- Table `embeddings` : `team_id` (NULL = corpus commun à tous les labos), `source_type` / `source_id` / `chunk_index` (d'où vient le vecteur), `content` (texte indexé), `content_hash`, `model`, `embedding vector(1536)`, index **HNSW** (distance cosinus).
+- `EmbeddingsService` (`src/embeddings/embeddings.service.ts`, module global) :
+  - ne recalcule que les textes modifiés (hash du texte + modèle) et supprime les vecteurs des sources supprimées ;
+  - synchronise au démarrage, 5 s après une écriture (`requestSync(teamId)`) et toutes les 15 min (filet de sécurité) ;
+  - `search()` est **toujours cloisonnée** : `team_id = labo courant OR team_id IS NULL`. Ne jamais exposer de recherche sans ce filtre.
+- Texte indexé d'une matière : `src/embeddings/material-text.ts` (nom, CAS, famille, nature, odeur, facettes, note adjacente, aspect, arôme, allergènes, origine, notes).
+- Route : `GET /api/materials/semantic-search?q=…&limit=30` → `[{ id, score }]` (score de 0 à 1), utilisée par le mode « Par le sens » de la bibliothèque de matières.
+- **Changer de modèle** : modifier `OPENAI_EMBEDDING_MODEL` (et la dimension `vector(N)` par une migration si elle change) ; le hash inclut le modèle, donc tout l'index est recalculé automatiquement.
+
+Prochains usages prévus : brief client → formules proches, assistant avec mémoire (notes, demandes, stabilité), documents réglementaires (IFRA, FDS).
+
 ## Project setup
 
 ```bash
