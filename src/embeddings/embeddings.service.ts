@@ -16,7 +16,7 @@ export interface SemanticHit {
   score: number;
 }
 
-const MODEL = process.env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small';
+const MODEL = process.env.OPENROUTER_EMBEDDING_MODEL || 'openai/text-embedding-3-small';
 const BATCH = 100;
 /** Délai après une écriture avant de resynchroniser (regroupe les modifications en rafale). */
 const SYNC_DELAY_MS = 5_000;
@@ -41,14 +41,17 @@ export class EmbeddingsService implements OnApplicationBootstrap {
   constructor(private readonly prisma: PrismaService) {}
 
   get enabled(): boolean {
-    return !!process.env.OPENAI_API_KEY;
+    return !!process.env.OPENROUTER_API_KEY;
   }
 
   private getClient(): OpenAI {
     if (!this.enabled) {
-      throw new ServiceUnavailableException('Recherche sémantique indisponible : OPENAI_API_KEY manquante.');
+      throw new ServiceUnavailableException('Recherche sémantique indisponible : OPENROUTER_API_KEY manquante.');
     }
-    this.client ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    this.client ??= new OpenAI({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseURL: process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
+    });
     return this.client;
   }
 

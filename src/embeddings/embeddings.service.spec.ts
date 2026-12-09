@@ -91,9 +91,9 @@ describe('EmbeddingsService.search', () => {
 });
 
 describe('EmbeddingsService sans clé OpenAI', () => {
-  const saved = process.env.OPENAI_API_KEY;
-  beforeEach(() => delete process.env.OPENAI_API_KEY);
-  afterEach(() => (process.env.OPENAI_API_KEY = saved));
+  const saved = process.env.OPENROUTER_API_KEY;
+  beforeEach(() => delete process.env.OPENROUTER_API_KEY);
+  afterEach(() => (process.env.OPENROUTER_API_KEY = saved));
 
   it('refuse proprement la recherche', async () => {
     const service = new EmbeddingsService({} as never);
