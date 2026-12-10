@@ -161,7 +161,10 @@ export class FormulasService {
 
   /** Materials and project referenced by a formula must belong to the same team. */
   private async assertReferences(teamId: string, dto: CreateFormulaDto) {
-    const materialIds = [...new Set(dto.lines.map((line) => line.materialId))];
+    // Les matières remplacées (substitutions) doivent aussi appartenir à l'équipe.
+    const materialIds = [
+      ...new Set(dto.lines.flatMap((line) => [line.materialId, ...(line.replacesMaterialId ? [line.replacesMaterialId] : [])])),
+    ];
     const owned = await this.prisma.material.count({
       where: { id: { in: materialIds }, teamId },
     });
@@ -275,6 +278,8 @@ export class FormulasService {
               quantity: line.quantity,
               concentration: line.concentration ?? null,
               solution: line.solution ?? 0,
+              replacesMaterialId: line.replacesMaterialId ?? null,
+              replacesMaterialName: line.replacesMaterialName ?? null,
             })),
           },
         },
@@ -324,6 +329,8 @@ export class FormulasService {
             quantity: line.quantity,
             concentration: line.concentration ?? null,
             solution: line.solution ?? 0,
+            replacesMaterialId: line.replacesMaterialId ?? null,
+            replacesMaterialName: line.replacesMaterialName ?? null,
           })),
         },
       },

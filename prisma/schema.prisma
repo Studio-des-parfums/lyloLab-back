@@ -111,6 +111,7 @@ model Material {
   sourceFormula   Formula? @relation("FormulaAsMaterial", fields: [sourceFormulaId], references: [id], onDelete: SetNull)
 
   formulaLines      FormulaLine[]
+  replacedInLines     FormulaLine[] @relation("FormulaLineReplaces")
   stocks            MaterialStock[]
   regulationEntries RegulationEntry[]
   notes             MaterialNote[]
@@ -257,6 +258,10 @@ model FormulaLine {
   concentration Float?
   /// Solution (%) de la matière, saisie à la main ; 0 par défaut. Information seule.
   solution      Float   @default(0)
+  /// Substitution : matière que cette ligne remplace (nom gardé si la matière est supprimée).
+  replacesMaterialId   String?   @map("replaces_material_id")
+  replacesMaterial     Material? @relation("FormulaLineReplaces", fields: [replacesMaterialId], references: [id], onDelete: SetNull)
+  replacesMaterialName String?   @map("replaces_material_name")
 
   formula  Formula  @relation(fields: [formulaId], references: [id], onDelete: Cascade)
   material Material @relation(fields: [materialId], references: [id])

@@ -27,6 +27,15 @@ export class CreateFormulaLineDto {
   @Min(0)
   @Max(100)
   solution?: number;
+
+  /** Substitution : matière remplacée par cette ligne. */
+  @IsOptional()
+  @IsString()
+  replacesMaterialId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  replacesMaterialName?: string | null;
 }
 
 export class CreateFormulaDto {
