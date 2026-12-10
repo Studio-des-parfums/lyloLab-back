@@ -255,6 +255,8 @@ model FormulaLine {
   quantity   Float
   /// Concentration (%) de la matière telle qu'utilisée, saisie à la main ; null si non renseignée.
   concentration Float?
+  /// Solution (%) de la matière, saisie à la main ; 0 par défaut. Information seule.
+  solution      Float   @default(0)
 
   formula  Formula  @relation(fields: [formulaId], references: [id], onDelete: Cascade)
   material Material @relation(fields: [materialId], references: [id])

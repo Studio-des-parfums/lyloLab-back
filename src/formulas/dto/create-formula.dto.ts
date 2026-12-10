@@ -20,6 +20,13 @@ export class CreateFormulaLineDto {
   @Min(0)
   @Max(100)
   concentration?: number | null;
+
+  /** Solution (%) de la matière, saisie à la main ; 0 par défaut. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  solution?: number;
 }
 
 export class CreateFormulaDto {
