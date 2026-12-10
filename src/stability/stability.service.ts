@@ -6,6 +6,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { AuthUser } from '../auth/auth-user.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { visibleFormulaWhere } from '../formulas/formula-access.js';
 import { StorageService } from '../storage/storage.service.js';
 import type {
   CreateCampaignDto,
@@ -230,7 +231,7 @@ export class StabilityService {
     }
     if (dto.formulaId) {
       const formula = await this.prisma.formula.findFirst({
-        where: { id: dto.formulaId, teamId: user.teamId },
+        where: { id: dto.formulaId, AND: [visibleFormulaWhere(user)] },
         select: { id: true },
       });
       if (!formula) throw new NotFoundException('Formule introuvable');
@@ -627,9 +628,9 @@ export class StabilityService {
   }
 
   /** Stability risks of a saved formula. */
-  async formulaRisks(teamId: string, formulaId: string) {
+  async formulaRisks(user: AuthUser, formulaId: string) {
     const formula = await this.prisma.formula.findFirst({
-      where: { id: formulaId, teamId },
+      where: { id: formulaId, AND: [visibleFormulaWhere(user)] },
       include: {
         lines: {
           include: {

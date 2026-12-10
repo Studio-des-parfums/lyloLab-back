@@ -9,7 +9,7 @@ export class DashboardController {
 
   @Get()
   getOverview(@CurrentUser() user: AuthUser) {
-    return this.dashboardService.getOverview(user.teamId);
+    return this.dashboardService.getOverview(user);
   }
 
   /** Disposition propre à l'utilisateur connecté ; `widgets: null` tant qu'il n'a rien personnalisé. */

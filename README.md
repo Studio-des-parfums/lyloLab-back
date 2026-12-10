@@ -42,9 +42,9 @@
 Permet de chercher par le sens (« un boisé crémeux, alternative au santal ») plutôt que par mots exacts.
 
 - **Ce n'est pas un chatbot** : aucun texte n'est généré, les résultats sont toujours des données réelles de la base.
-- **Modèle** : `text-embedding-3-small` d'OpenAI (1536 dimensions), variable `OPENAI_EMBEDDING_MODEL`, clé `OPENAI_API_KEY` (la même que l'assistant).
+- **Modèle** : `openai/text-embedding-3-small` (1536 dimensions), appelé via **OpenRouter** comme l'assistant : variable `OPENROUTER_EMBEDDING_MODEL`, clé `OPENROUTER_API_KEY` (la même que l'assistant), URL `OPENROUTER_BASE_URL` (par défaut `https://openrouter.ai/api/v1`).
 - **Coût** : négligeable (≈ 1 centime pour indexer tout le catalogue, ≈ 0,00001 € par recherche).
-- **Données envoyées à OpenAI** : le texte des fiches indexées et les requêtes de recherche. Aujourd'hui seulement les matières premières. Avant d'indexer des données confidentielles des labos (formules, briefs), réévaluer un modèle auto-hébergé (ex. `multilingual-e5-small` via `@huggingface/transformers`) : pas d'envoi externe, mais 2 à 10 €/mois de RAM sur Railway et une qualité un peu moindre.
+- **Données envoyées à OpenRouter (puis au fournisseur du modèle, OpenAI)** : le texte des fiches indexées et les requêtes de recherche. Aujourd'hui seulement les matières premières. Avant d'indexer des données confidentielles des labos (formules, briefs), réévaluer un modèle auto-hébergé (ex. `multilingual-e5-small` via `@huggingface/transformers`) : pas d'envoi externe, mais 2 à 10 €/mois de RAM sur Railway et une qualité un peu moindre.
 
 Fonctionnement :
 
@@ -54,8 +54,9 @@ Fonctionnement :
   - synchronise au démarrage, 5 s après une écriture (`requestSync(teamId)`) et toutes les 15 min (filet de sécurité) ;
   - `search()` est **toujours cloisonnée** : `team_id = labo courant OR team_id IS NULL`. Ne jamais exposer de recherche sans ce filtre.
 - Texte indexé d'une matière : `src/embeddings/material-text.ts` (nom, CAS, famille, nature, odeur, facettes, note adjacente, aspect, arôme, allergènes, origine, notes).
+- Assistant de formulation : l'outil `consulter_catalogue` accepte une `description` d'odeur, cherchée par le sens et combinée aux facettes et mots-clés (`src/ai/catalog-tool.ts`). Le catalogue entier n'est jamais renvoyé au modèle (indispensable pour les grands catalogues). Désactivable avec `AI_SEMANTIC_CATALOG=false`. Comparaison avec/sans : `npx tsx scripts/eval-semantic-catalog.ts <teamId> [essais] [--sans-descripteurs]`.
 - Route : `GET /api/materials/semantic-search?q=…&limit=30` → `[{ id, score }]` (score de 0 à 1), utilisée par le mode « Par le sens » de la bibliothèque de matières.
-- **Changer de modèle** : modifier `OPENAI_EMBEDDING_MODEL` (et la dimension `vector(N)` par une migration si elle change) ; le hash inclut le modèle, donc tout l'index est recalculé automatiquement.
+- **Changer de modèle** : modifier `OPENROUTER_EMBEDDING_MODEL` (format `fournisseur/modèle`) (et la dimension `vector(N)` par une migration si elle change) ; le hash inclut le modèle, donc tout l'index est recalculé automatiquement.
 
 Prochains usages prévus : brief client → formules proches, assistant avec mémoire (notes, demandes, stabilité), documents réglementaires (IFRA, FDS).
 

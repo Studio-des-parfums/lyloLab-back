@@ -60,6 +60,11 @@ export class CreateFormulaDto {
   @IsString()
   projectId?: string | null;
 
+  /** Visibilité d'une nouvelle lignée (par défaut : équipe pour un client, privée sinon). Ignorée pour une version. */
+  @IsOptional()
+  @IsIn(['private', 'restricted', 'team'])
+  visibility?: 'private' | 'restricted' | 'team';
+
   /** Crée une nouvelle version de cette formule (ignoré à la mise à jour). */
   @IsOptional()
   @IsString()

@@ -73,7 +73,7 @@ async function main() {
     for (const brief of BRIEFS) {
       for (let run = 1; run <= RUNS; run++) {
         toolCalls.length = 0;
-        const res = await ai.chat(teamId, { messages: [{ role: 'user', content: brief.prompt }], formula: emptyFormula } as any);
+        const res = await ai.chat({ id: 'eval', role: 'admin', teamId }, { messages: [{ role: 'user', content: brief.prompt }], formula: emptyFormula } as any);
         const changes = res.proposal?.changes ?? [];
         const pct = new Map<string, number>();
         for (const c of changes) {

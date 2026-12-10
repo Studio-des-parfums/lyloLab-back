@@ -233,6 +233,9 @@ export class FormulationRequestsService {
           projectId,
           createdById: user.id,
           createdByName: user.name,
+          // Demande client : la personne qui la prend en est propriétaire, l'équipe la voit.
+          ownerId: user.id,
+          visibility: 'team',
         },
         select: { id: true },
       });

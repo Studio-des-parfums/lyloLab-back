@@ -213,7 +213,7 @@ export class StabilityController {
 
   @Get('formulas/:id/risks')
   formulaRisks(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.stability.formulaRisks(user.teamId, id);
+    return this.stability.formulaRisks(user, id);
   }
 
   @Get('materials')

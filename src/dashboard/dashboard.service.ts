@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { AuthUser } from '../auth/auth-user.js';
+import { visibleFormulaWhere } from '../formulas/formula-access.js';
 import { parseIfraLimitPercent } from '../formulas/ifra-limit.js';
 import { sanitizeWidgets, type DashboardWidget } from './dashboard-layout.js';
 
@@ -65,7 +67,8 @@ const distinct = (values: (string | null)[]) => [
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getOverview(teamId: string) {
+  async getOverview(user: AuthUser) {
+    const teamId = user.teamId;
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -73,7 +76,7 @@ export class DashboardService {
 
     const [formulas, projects, clientCount, materials] = await Promise.all([
       this.prisma.formula.findMany({
-        where: { teamId },
+        where: visibleFormulaWhere(user),
         orderBy: { createdAt: 'desc' },
         include: {
           project: { include: { client: true } },
