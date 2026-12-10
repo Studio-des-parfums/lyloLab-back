@@ -58,9 +58,23 @@ model User {
   formulaMessages       FormulaMessage[]
   notifications         Notification[]
   dashboardLayout       DashboardLayout?
+  pageLayouts           PageLayout[]
 
   @@index([teamId])
   @@map("users")
+}
+
+/// Disposition d'une page (blocs, colonnes, largeurs) propre à un utilisateur. Le contenu est vérifié par page.
+model PageLayout {
+  userId    String   @map("user_id")
+  page      String   @db.VarChar(32)
+  data      Json
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, page])
+  @@map("page_layouts")
 }
 
 /// Disposition du tableau de bord d'un utilisateur : liste ordonnée de blocs.
