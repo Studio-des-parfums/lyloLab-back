@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import {
   ForbiddenException,
   Injectable,
@@ -162,6 +163,38 @@ export class RegulationsService {
       materialId: e.materialId,
       maxPercent: e.maxPercent!,
     }));
+  }
+
+  /**
+   * IFRA Standard of each of the team's materials, for the IFRA amendment in
+   * force (the most recent "ifra-N" regulation in force), used by formulas to
+   * read the limit of their product category.
+   */
+  async ifraLimits(teamId: string) {
+    const regulations = await this.prisma.regulation.findMany({
+      where: { teamId: null, status: 'in_force', code: { startsWith: 'ifra-' } },
+      select: { id: true, code: true },
+    });
+    const current = regulations
+      .map((r) => ({ ...r, amendment: ifraAmendmentOf(r.code!) }))
+      .filter((r) => r.amendment !== null)
+      .sort((a, b) => b.amendment! - a.amendment!)[0];
+    if (!current) return { amendment: null, materials: [] };
+    const entries = await this.prisma.regulationEntry.findMany({
+      where: {
+        regulationId: current.id,
+        material: { teamId },
+        ifra: { not: Prisma.DbNull },
+      },
+      select: { materialId: true, ifra: true },
+    });
+    return {
+      amendment: current.amendment,
+      materials: entries.map((e) => ({
+        materialId: e.materialId,
+        ...(e.ifra as unknown as IfraEntry),
+      })),
+    };
   }
 
   /** Recomputes the official regulations of the team's materials. */
