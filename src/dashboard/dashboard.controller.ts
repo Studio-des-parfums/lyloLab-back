@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, Param, Put } from '@nestjs/common';
 import { CurrentUser, type AuthUser } from '../auth/auth-user.js';
 import { DashboardService } from './dashboard.service.js';
-import { SaveLayoutDto } from './dto/save-layout.dto.js';
+import { SaveLayoutDto, SavePageLayoutDto } from './dto/save-layout.dto.js';
 
 @Controller('dashboard')
 export class DashboardController {
@@ -21,5 +21,16 @@ export class DashboardController {
   @Put('layout')
   saveLayout(@CurrentUser() user: AuthUser, @Body() dto: SaveLayoutDto) {
     return this.dashboardService.saveLayout(user.id, dto.widgets);
+  }
+
+  /** Disposition d'une autre page (ex. formulation), propre à l'utilisateur connecté. */
+  @Get('layouts/:page')
+  getPageLayout(@CurrentUser() user: AuthUser, @Param('page') page: string) {
+    return this.dashboardService.getPageLayout(user.id, page);
+  }
+
+  @Put('layouts/:page')
+  savePageLayout(@CurrentUser() user: AuthUser, @Param('page') page: string, @Body() dto: SavePageLayoutDto) {
+    return this.dashboardService.savePageLayout(user.id, page, dto.layout);
   }
 }

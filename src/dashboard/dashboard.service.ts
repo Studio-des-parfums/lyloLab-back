@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { visibleFormulaWhere } from '../formulas/formula-access.js';
 import { parseIfraLimitPercent } from '../formulas/ifra-limit.js';
 import { sanitizeWidgets, type DashboardWidget } from './dashboard-layout.js';
+import { PAGE_LAYOUTS } from './page-layout.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Formulas ending within this many days show up in the deadlines block.
@@ -290,5 +291,29 @@ export class DashboardService {
       update: { widgets: widgets as unknown as object[] },
     });
     return { widgets };
+  }
+
+  /** Disposition d'une page pour l'utilisateur ; `layout: null` tant qu'il n'a rien personnalisé. */
+  async getPageLayout(userId: string, page: string): Promise<{ layout: object | null }> {
+    const sanitize = this.pageSanitizer(page);
+    const row = await this.prisma.pageLayout.findUnique({ where: { userId_page: { userId, page } } });
+    return { layout: row ? sanitize(row.data) : null };
+  }
+
+  async savePageLayout(userId: string, page: string, input: unknown): Promise<{ layout: object }> {
+    const layout = this.pageSanitizer(page)(input);
+    if (!layout) throw new BadRequestException('Disposition invalide.');
+    await this.prisma.pageLayout.upsert({
+      where: { userId_page: { userId, page } },
+      create: { userId, page, data: layout },
+      update: { data: layout },
+    });
+    return { layout };
+  }
+
+  private pageSanitizer(page: string) {
+    const sanitize = PAGE_LAYOUTS[page];
+    if (!sanitize) throw new NotFoundException(`Page "${page}" inconnue.`);
+    return sanitize;
   }
 }
