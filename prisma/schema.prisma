@@ -325,6 +325,8 @@ model RegulationEntry {
   maxPercent Float?   @map("max_percent")
   detail     String?  @db.Text
   note       String?  @db.Text
+  // IFRA entries: the matched Standard (name, type, reason, max % by category).
+  ifra       Json?
   // "sync" rows are recomputed from the material's regulatory data;
   // "manual" rows are entered by hand on custom regulations.
   origin     String   @default("manual")
@@ -338,6 +340,30 @@ model RegulationEntry {
   @@unique([regulationId, materialId])
   @@index([materialId])
   @@map("regulation_entries")
+}
+
+// An official IFRA Standard of a given amendment, read from the "Complete IFRA
+// Standards" PDF (scripts/extract-ifra-standards.py). `limits` holds the max %
+// in the finished product by category: a number, null (no restriction), 0 (not
+// permitted) or the original text when it refers to a note.
+model IfraStandard {
+  id               Int       @id @default(autoincrement())
+  amendment        Int
+  name             String
+  casNumbers       Json      @default("[]") @map("cas_numbers")
+  // RESTRICTION, PROHIBITION, SPECIFICATION or a combination ("RESTRICTION / SPECIFICATION").
+  type             String
+  reason           String?
+  limits           Json      @default("{}")
+  // Amendment in which this version of the Standard was published.
+  publishedIn      Int?      @map("published_in")
+  newCreation      DateTime? @map("new_creation") @db.Date
+  existingCreation DateTime? @map("existing_creation") @db.Date
+  // Page in the official PDF.
+  page             Int?
+
+  @@unique([amendment, name])
+  @@map("ifra_standards")
 }
 
 // Substances listed by a regulation (e.g. the 26 EU fragrance allergens).

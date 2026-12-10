@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { syncOfficialRegulations } from './regulation-sync.js';
+import { ifraAmendmentOf, type IfraEntry } from './regulation-rules.js';
 import type {
   CreateRegulationDto,
   UpdateRegulationDto,
@@ -31,6 +32,21 @@ export interface RegulationDetail extends RegulationSummary {
     maxPercent: number | null;
     detail: string | null;
     note: string | null;
+    /** IFRA regulations: the Standard the material is linked to. */
+    ifra: IfraEntry | null;
+  }[];
+  /** IFRA regulations: every Standard of the amendment. */
+  ifraStandards: {
+    id: number;
+    name: string;
+    casNumbers: string[];
+    type: string;
+    reason: string | null;
+    publishedIn: number | null;
+    limits: unknown;
+    newCreation: Date | null;
+    existingCreation: Date | null;
+    page: number | null;
   }[];
   substances: { name: string; casNumber: string | null }[];
   sources: {
@@ -93,6 +109,15 @@ export class RegulationsService {
       },
     });
     if (!r) throw new NotFoundException(`Réglementation "${id}" introuvable`);
+    const amendment = r.code ? ifraAmendmentOf(r.code) : null;
+    const ifraStandards =
+      amendment === null
+        ? []
+        : await this.prisma.ifraStandard.findMany({
+            where: { amendment },
+            orderBy: { name: 'asc' },
+            omit: { amendment: true },
+          });
     return {
       id: r.id,
       name: r.name,
@@ -110,6 +135,11 @@ export class RegulationsService {
         maxPercent: e.maxPercent,
         detail: e.detail,
         note: e.note,
+        ifra: (e.ifra as IfraEntry | null) ?? null,
+      })),
+      ifraStandards: ifraStandards.map((s) => ({
+        ...s,
+        casNumbers: s.casNumbers as string[],
       })),
       substances: r.substances,
       sources: r.sources.map(({ source: { id: _id, ...source } }) => source),
