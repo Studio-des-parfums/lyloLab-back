@@ -9,6 +9,11 @@ import {
 import OpenAI, { toFile } from 'openai';
 import type { ReasoningEffort } from 'openai/resources/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { AuthUser } from '../auth/auth-user.js';
+import { visibleFormulaWhere } from '../formulas/formula-access.js';
+
+/** L'assistant ne lit que les formules visibles par l'utilisateur. */
+type FormulaUser = Pick<AuthUser, 'id' | 'role' | 'teamId'>;
 import { parseIfraLimitPercent } from '../formulas/ifra-limit.js';
 import type { ChatDto, FormulaSnapshotDto } from './dto/chat.dto.js';
 import {
@@ -381,9 +386,10 @@ export class AiService {
 
   /** Description, project and notes of the whole lineage, scoped to the team. */
   private async loadContext(
-    teamId: string,
+    user: FormulaUser,
     formula: FormulaSnapshotDto,
   ): Promise<FormulaContextData> {
+    const teamId = user.teamId;
     const fallback: FormulaContextData = {
       description: formula.description?.trim() || null,
       project: null,
@@ -392,7 +398,7 @@ export class AiService {
     if (!formula.formulaId) return fallback;
 
     const saved = await this.prisma.formula.findFirst({
-      where: { id: formula.formulaId, teamId },
+      where: { id: formula.formulaId, AND: [visibleFormulaWhere(user)] },
       select: {
         id: true,
         rootFormulaId: true,
@@ -469,8 +475,9 @@ export class AiService {
     };
   }
 
-  private async buildRequest(teamId: string, dto: ChatDto) {
-    const context = describeContext(await this.loadContext(teamId, dto.formula));
+  private async buildRequest(user: FormulaUser, dto: ChatDto) {
+    const teamId = user.teamId;
+    const context = describeContext(await this.loadContext(user, dto.formula));
     const catalog = await this.prisma.material.findMany({
       where: { teamId },
       select: {
@@ -811,8 +818,8 @@ ${catalogText}`,
     };
   }
 
-  async chat(teamId: string, dto: ChatDto): Promise<ChatResponse> {
-    for await (const event of this.chatStream(teamId, dto)) {
+  async chat(user: FormulaUser, dto: ChatDto): Promise<ChatResponse> {
+    for await (const event of this.chatStream(user, dto)) {
       if (event.type === 'done') {
         const { type: _type, ...response } = event;
         return response;
@@ -830,13 +837,14 @@ ${catalogText}`,
    * request that resends the whole conversation (OpenRouter is stateless).
    */
   async *chatStream(
-    teamId: string,
+    user: FormulaUser,
     dto: ChatDto,
     signal?: AbortSignal,
   ): AsyncGenerator<ChatStreamEvent> {
     try {
       const client = this.getClient();
-      const { params, catalog } = await this.buildRequest(teamId, dto);
+      const teamId = user.teamId;
+      const { params, catalog } = await this.buildRequest(user, dto);
 
       let input: OpenAI.Responses.ResponseInput = params.input;
 

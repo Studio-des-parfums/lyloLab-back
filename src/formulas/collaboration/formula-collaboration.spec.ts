@@ -18,6 +18,7 @@ function setup(formula: { id: string; rootFormulaId: string | null } | null = { 
       findFirst: vi.fn(async () => (formula ? { ...formula, name: 'Soleil', version: 2 } : null)),
       updateMany: vi.fn(async () => ({ count: 2 })),
       update: vi.fn(async () => ({})),
+      findFirstOrThrow: vi.fn(async () => ({ status: 'draft', ownerId: 'u1' as string | null })),
       findUniqueOrThrow: vi.fn(async () => ({
         name: 'Soleil', code: 'SOL', version: 2, description: 'Un floral solaire',
         project: { name: 'Été', client: { company: 'Maison X', contactFirstName: null, contactLastName: null } },
@@ -123,10 +124,20 @@ describe('FormulaCollaborationService', () => {
   it('marks a version as final: locks it and records it on the whole lineage', async () => {
     const { service, tx } = setup();
     await service.markFinal(user, 'v2');
-    expect(tx.formula.update).toHaveBeenCalledWith({ where: { id: 'v2' }, data: { status: 'completed' } });
+    expect(tx.formula.update).toHaveBeenCalledWith({
+      where: { id: 'v2' },
+      data: { status: 'completed', signedById: 'u1', signedByName: 'Dwain', signedAt: expect.any(Date) },
+    });
     expect(tx.formula.updateMany).toHaveBeenCalledWith({
       where: { teamId: 't1', OR: [{ id: 'v1' }, { rootFormulaId: 'v1' }] },
       data: { finalVersionId: 'v2' },
     });
+  });
+
+  it("refuses to mark someone else's draft as final (it would sign it)", async () => {
+    const { service, prisma, tx } = setup();
+    prisma.formula.findFirstOrThrow.mockResolvedValueOnce({ status: 'draft', ownerId: 'u2' });
+    await expect(service.markFinal(user, 'v2')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.formula.update).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -11,6 +12,15 @@ import { EmbeddingsService } from '../embeddings/embeddings.service.js';
 import { RegulationsService } from '../regulations/regulations.service.js';
 import type { CreateFormulaDto } from './dto/create-formula.dto.js';
 import type { UpdateFormulaStatusDto } from './dto/update-formula-status.dto.js';
+import type { UpdateSharingDto } from './dto/update-sharing.dto.js';
+import {
+  defaultVisibility,
+  editableFormulaWhere,
+  isAdmin,
+  scopeWhere,
+  visibleFormulaWhere,
+  type FormulaScope,
+} from './formula-access.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { parseIfraLimitPercent } from './ifra-limit.js';
 import { formulaMonth, nextFormulaCode, nextMonthlyPrefix } from './formula-code.js';
@@ -52,7 +62,29 @@ const REGULATORY_NOTE_FIELDS: (keyof MaterialRegulatory)[] = [
   'menaNote',
 ];
 
-const AUTHOR_SELECT = { createdBy: { select: { id: true, name: true } } } as const;
+const AUTHOR_SELECT = {
+  createdBy: { select: { id: true, name: true } },
+  owner: { select: { id: true, name: true } },
+} as const;
+
+/** Partages de la lignée (portés par la racine), pour l'affichage et la page de partage. */
+const SHARES_SELECT = {
+  select: {
+    userId: true,
+    canEdit: true,
+    sharedByName: true,
+    createdAt: true,
+    user: { select: { id: true, name: true, email: true } },
+  },
+} as const;
+const SHARING_INCLUDE = { shares: SHARES_SELECT, root: { select: { shares: SHARES_SELECT } } } as const;
+
+/** Partages d'une formule (racine ou version) à plat, sans la forme Prisma. */
+type ShareRow = { userId: string; canEdit: boolean; sharedByName: string | null; createdAt: Date; user: { id: string; name: string; email: string } };
+function withShares<T extends { shares: ShareRow[]; root: { shares: ShareRow[] } | null }>(formula: T) {
+  const { root, shares, ...rest } = formula;
+  return { ...rest, shares: (root ? root.shares : shares) as ShareRow[] };
+}
 
 @Injectable()
 export class FormulasService {
@@ -63,10 +95,16 @@ export class FormulasService {
     @Optional() private readonly embeddings?: EmbeddingsService,
   ) {}
 
-  findAll(teamId: string, status?: 'draft' | 'completed', projectId?: string) {
-    return this.prisma.formula.findMany({
+  async findAll(
+    user: AuthUser,
+    status?: 'draft' | 'completed',
+    projectId?: string,
+    scope: FormulaScope = 'all',
+  ) {
+    const hiddenSelect = { where: { userId: user.id }, select: { userId: true } } as const;
+    const formulas = await this.prisma.formula.findMany({
       where: {
-        teamId,
+        AND: [scopeWhere(user, scope), visibleFormulaWhere(user)],
         ...(status ? { status } : {}),
         ...(projectId ? { projectId } : {}),
       },
@@ -76,21 +114,47 @@ export class FormulasService {
         project: { include: { client: true } },
         _count: { select: { notes: true } },
         ...AUTHOR_SELECT,
+        shares: SHARES_SELECT,
+        hiddenFor: hiddenSelect,
+        root: { select: { shares: SHARES_SELECT, hiddenFor: hiddenSelect } },
       },
     });
+    // hiddenForMe : retirée de mes listes (« supprimer pour moi ») ; seule la section admin la montre encore.
+    return formulas.map(({ hiddenFor, root, ...f }) => ({
+      ...withShares({ ...f, root: root ? { shares: root.shares } : null }),
+      hiddenForMe: (root ? root.hiddenFor : hiddenFor).length > 0,
+    }));
   }
 
-  async findOne(teamId: string, id: string) {
+  /** Formule visible par l'utilisateur, avec ses droits sur elle. */
+  async findOne(user: AuthUser, id: string) {
     const formula = await this.prisma.formula.findFirst({
-      where: { id, teamId },
+      where: { id, AND: [visibleFormulaWhere(user)] },
       include: {
         lines: { include: { material: true } },
         project: { include: { client: true } },
         ...AUTHOR_SELECT,
+        ...SHARING_INCLUDE,
       },
     });
     if (!formula) {
       throw new NotFoundException(`Formula "${id}" not found`);
+    }
+    const flat = withShares(formula);
+    const canEdit =
+      isAdmin(user) ||
+      flat.ownerId === user.id ||
+      flat.visibility === 'team' ||
+      (flat.visibility === 'restricted' && flat.shares.some((s) => s.userId === user.id && s.canEdit));
+    const canManage = isAdmin(user) || flat.ownerId === user.id;
+    return { ...flat, access: { canEdit, canManage } };
+  }
+
+  /** Formule que l'utilisateur peut modifier : 404 s'il ne la voit pas, 403 s'il la voit en lecture seule. */
+  private async findEditable(user: AuthUser, id: string) {
+    const formula = await this.findOne(user, id);
+    if (!formula.access.canEdit) {
+      throw new ForbiddenException('Cette formule vous est partagée en lecture seule.');
     }
     return formula;
   }
@@ -119,7 +183,9 @@ export class FormulasService {
     // (team_id, code) en refuse une, qu'on rejoue avec l'index suivant.
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.createOnce(user, dto);
+        const created = await this.createOnce(user, dto);
+        // Même forme que la lecture : partages et droits compris.
+        return await this.findOne(user, created.id);
       } catch (err) {
         const duplicateCode =
           err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
@@ -140,12 +206,15 @@ export class FormulasService {
       let startDate: Date | null = null;
       let endDate: Date | null = null;
       let code: string;
+      // Une nouvelle lignée appartient à son créateur ; une version hérite de la lignée.
+      let ownerId: string | null = user.id;
+      let visibility: string = dto.visibility ?? defaultVisibility(dto.projectId);
 
       if (!dto.versionOfId) {
         code = `${await this.nextPrefix(tx, teamId)}-1`;
       } else {
         const source = await tx.formula.findFirst({
-          where: { id: dto.versionOfId, teamId },
+          where: { id: dto.versionOfId, AND: [editableFormulaWhere(user)] },
           select: { id: true, rootFormulaId: true, projectId: true },
         });
         if (!source) throw new NotFoundException(`Formula "${dto.versionOfId}" not found`);
@@ -168,8 +237,10 @@ export class FormulasService {
         // La description (résultat visé) est commune à toute la lignée.
         const root = await tx.formula.findFirst({
           where: { id: rootFormulaId },
-          select: { description: true, finalVersionId: true, startDate: true, endDate: true },
+          select: { description: true, finalVersionId: true, startDate: true, endDate: true, ownerId: true, visibility: true },
         });
+        ownerId = root?.ownerId ?? null;
+        visibility = root?.visibility ?? visibility;
         description = root?.description ?? description;
         finalVersionId = root?.finalVersionId ?? null;
         startDate = root?.startDate ?? null;
@@ -181,6 +252,8 @@ export class FormulasService {
           teamId,
           createdById: user.id,
           createdByName: user.name,
+          ownerId,
+          visibility,
           name: dto.name,
           description,
           finalVersionId,
@@ -224,15 +297,16 @@ export class FormulasService {
   }
 
 
-  async update(teamId: string, id: string, dto: CreateFormulaDto) {
-    const existing = await this.findOne(teamId, id);
+  async update(user: AuthUser, id: string, dto: CreateFormulaDto) {
+    const teamId = user.teamId;
+    const existing = await this.findEditable(user, id);
     if (existing.status === 'completed') {
       throw new ConflictException(
         'Cette formule est finalisée et ne peut plus être modifiée : dupliquez-la pour créer une nouvelle version.',
       );
     }
     await this.assertReferences(teamId, dto);
-    return this.prisma.formula.update({
+    await this.prisma.formula.update({
       where: { id },
       data: {
         name: dto.name,
@@ -257,23 +331,53 @@ export class FormulasService {
         ...AUTHOR_SELECT,
       },
     });
+    return this.findOne(user, id);
   }
 
-  async updateStatus(teamId: string, id: string, dto: UpdateFormulaStatusDto) {
-    const existing = await this.findOne(teamId, id);
-    if (dto.status === 'completed' && !existing.ifraCategory) {
-      throw new BadRequestException(
-        'Choisissez la catégorie IFRA du produit avant de finaliser la formule.',
+  /**
+   * Signer une version (status completed) : seuls le propriétaire et l'administrateur le peuvent,
+   * ou n'importe quel éditeur si la formule n'a pas encore de propriétaire. Le signataire devient
+   * propriétaire de toute la lignée.
+   */
+  async updateStatus(user: AuthUser, id: string, dto: UpdateFormulaStatusDto) {
+    const existing = await this.findEditable(user, id);
+    const canSign = existing.access.canManage || !existing.ownerId;
+    if (!canSign) {
+      throw new ForbiddenException(
+        dto.status === 'completed'
+          ? 'Seul le propriétaire de la formule ou un administrateur peut la signer.'
+          : 'Seul le propriétaire de la formule ou un administrateur peut retirer sa signature.',
       );
     }
-    return this.prisma.formula.update({
-      where: { id },
-      data: { status: dto.status },
+    if (dto.status === 'completed' && !existing.ifraCategory) {
+      throw new BadRequestException(
+        'Choisissez la catégorie IFRA du produit avant de signer la formule.',
+      );
+    }
+    if (dto.status !== 'completed') {
+      return this.prisma.formula.update({
+        where: { id },
+        data: { status: dto.status, signedById: null, signedByName: null, signedAt: null },
+      });
+    }
+    const rootId = existing.rootFormulaId ?? existing.id;
+    return this.prisma.$transaction(async (tx) => {
+      await tx.formula.updateMany({
+        where: { teamId: user.teamId, OR: [{ id: rootId }, { rootFormulaId: rootId }] },
+        data: { ownerId: user.id },
+      });
+      return tx.formula.update({
+        where: { id },
+        data: { status: 'completed', signedById: user.id, signedByName: user.name, signedAt: new Date() },
+      });
     });
   }
 
-  async remove(teamId: string, id: string) {
-    const formula = await this.findOne(teamId, id);
+  async remove(user: AuthUser, id: string) {
+    const formula = await this.findOne(user, id);
+    if (!formula.access.canManage) {
+      throw new ForbiddenException('Seul le propriétaire de la formule ou un administrateur peut supprimer une version.');
+    }
     await this.prisma.$transaction(async (tx) => {
       // Supprimer la v1 ne doit pas casser la lignée : la plus ancienne version restante devient la racine.
       if (!formula.rootFormulaId) {
@@ -289,6 +393,8 @@ export class FormulasService {
           await tx.formulationRequest.updateMany({ where: { formulaId: id }, data: { formulaId: newRoot.id } });
           // La discussion d'équipe est rattachée à la racine : elle suit aussi.
           await tx.formulaMessage.updateMany({ where: { rootFormulaId: id }, data: { rootFormulaId: newRoot.id } });
+          // Les partages aussi.
+          await tx.formulaShare.updateMany({ where: { rootFormulaId: id }, data: { rootFormulaId: newRoot.id } });
           if (others.length > 0) {
             await tx.formula.updateMany({
               where: { id: { in: others.map((c) => c.id) } },
@@ -303,12 +409,13 @@ export class FormulasService {
     });
   }
 
-  async convertToMaterial(teamId: string, id: string) {
-    const formula = await this.findOne(teamId, id);
+  async convertToMaterial(user: AuthUser, id: string) {
+    const teamId = user.teamId;
+    const formula = await this.findOne(user, id);
 
     if (formula.lines.length === 0) {
       throw new BadRequestException(
-        'La formule doit contenir au moins une matière première pour être convertie.',
+        'La formule doit contenir au moins une matière première pour être transformée en accord réutilisable.',
       );
     }
 
@@ -351,11 +458,120 @@ export class FormulasService {
         err.code === 'P2002'
       ) {
         throw new ConflictException(
-          `Une matière première nommée "${formula.name}" existe déjà. Renommez la formule avant de la convertir.`,
+          `Un accord ou une matière première nommé "${formula.name}" existe déjà. Renommez la formule avant de la transformer.`,
         );
       }
       throw err;
     }
+  }
+
+  // ---------- Suppression ----------
+
+  /** « Supprimer pour moi » : la lignée sort de mes listes, les autres la voient toujours. */
+  async hideForMe(user: AuthUser, id: string) {
+    const formula = await this.findOne(user, id);
+    const rootFormulaId = formula.rootFormulaId ?? formula.id;
+    await this.prisma.formulaHidden.upsert({
+      where: { rootFormulaId_userId: { rootFormulaId, userId: user.id } },
+      create: { rootFormulaId, userId: user.id },
+      update: {},
+    });
+  }
+
+  /** « Supprimer pour tout le monde » : toute la lignée (toutes les versions). Propriétaire ou administrateur. */
+  async removeLineage(user: AuthUser, id: string) {
+    const formula = await this.findOne(user, id);
+    if (!formula.access.canManage) {
+      throw new ForbiddenException('Seul le propriétaire de la formule ou un administrateur peut la supprimer pour tout le monde.');
+    }
+    const rootId = formula.rootFormulaId ?? formula.id;
+    await this.prisma.$transaction(async (tx) => {
+      // Les versions d'abord (elles pointent vers la racine), puis la racine : partages, notes et retraits suivent en cascade.
+      await tx.formula.deleteMany({ where: { teamId: user.teamId, rootFormulaId: rootId } });
+      await tx.formula.delete({ where: { id: rootId } });
+    });
+  }
+
+  // ---------- Partage ----------
+
+  /** Membres du labo à qui l'on peut partager une formule. */
+  shareableMembers(user: AuthUser) {
+    return this.prisma.user.findMany({
+      where: { teamId: user.teamId },
+      select: { id: true, name: true, email: true, role: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  /**
+   * Visibilité et partages de toute la lignée. Réservé au propriétaire et à l'administrateur,
+   * qui peut aussi transférer la propriété (ex. départ d'un parfumeur).
+   */
+  async updateSharing(user: AuthUser, id: string, dto: UpdateSharingDto) {
+    const formula = await this.findOne(user, id);
+    if (!formula.access.canManage) {
+      throw new ForbiddenException('Seul le propriétaire de la formule ou un administrateur peut gérer son partage.');
+    }
+    if (dto.ownerId !== undefined && dto.ownerId !== formula.ownerId && !isAdmin(user)) {
+      throw new ForbiddenException('Seul un administrateur peut transférer une formule.');
+    }
+    const rootId = formula.rootFormulaId ?? formula.id;
+    const ownerId = dto.ownerId ?? formula.ownerId;
+    const shares = dto.visibility === 'restricted'
+      ? [...new Map((dto.shares ?? []).filter((s) => s.userId !== ownerId).map((s) => [s.userId, s])).values()]
+      : [];
+
+    const memberIds = [ownerId, ...shares.map((s) => s.userId)].filter((v): v is string => !!v);
+    const members = await this.prisma.user.count({ where: { teamId: user.teamId, id: { in: memberIds } } });
+    if (members !== new Set(memberIds).size) {
+      throw new BadRequestException("Une des personnes choisies ne fait pas partie de l'équipe.");
+    }
+
+    const before = new Set(formula.shares.map((s) => s.userId));
+    await this.prisma.$transaction(async (tx) => {
+      await tx.formula.updateMany({
+        where: { teamId: user.teamId, OR: [{ id: rootId }, { rootFormulaId: rootId }] },
+        data: { visibility: dto.visibility, ownerId },
+      });
+      // Changer de propriétaire change aussi le signataire des versions signées (réservé à l'administrateur).
+      if (ownerId && ownerId !== formula.ownerId) {
+        const newOwner = await tx.user.findUnique({ where: { id: ownerId }, select: { name: true } });
+        await tx.formula.updateMany({
+          where: { teamId: user.teamId, status: 'completed', OR: [{ id: rootId }, { rootFormulaId: rootId }] },
+          data: { signedById: ownerId, signedByName: newOwner?.name ?? null },
+        });
+      }
+      await tx.formulaShare.deleteMany({ where: { rootFormulaId: rootId } });
+      // Une personne à qui l'on (re)partage la formule la retrouve dans ses listes.
+      if (shares.length > 0) {
+        await tx.formulaHidden.deleteMany({ where: { rootFormulaId: rootId, userId: { in: shares.map((s) => s.userId) } } });
+      }
+      if (shares.length > 0) {
+        await tx.formulaShare.createMany({
+          data: shares.map((s) => ({
+            rootFormulaId: rootId,
+            userId: s.userId,
+            canEdit: s.canEdit,
+            sharedById: user.id,
+            sharedByName: user.name,
+          })),
+        });
+      }
+      // Prévient les personnes qui viennent d'obtenir l'accès.
+      const added = shares.filter((s) => !before.has(s.userId) && s.userId !== user.id);
+      if (added.length > 0) {
+        await tx.notification.createMany({
+          data: added.map((s) => ({
+            type: 'share',
+            userId: s.userId,
+            formulaId: rootId,
+            actorName: user.name,
+            excerpt: `${user.name} vous a partagé la formule « ${formula.name} »${s.canEdit ? ' (modification)' : ' (lecture)'}.`,
+          })),
+        });
+      }
+    });
+    return this.findOne(user, id);
   }
 
   /**

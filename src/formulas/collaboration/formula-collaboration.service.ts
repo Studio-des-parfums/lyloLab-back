@@ -6,6 +6,7 @@ import { toPublicRequest } from '../../formulation-requests/formulation-requests
 import { MailService } from '../../mail/mail.service.js';
 import { RequesterMailService } from '../../formulation-requests/requester-mail.service.js';
 import { composeMentionMail } from './mention-mail.js';
+import { editableFormulaWhere, visibleFormulaWhere } from '../formula-access.js';
 
 const PERSON = { select: { id: true, name: true, email: true } } as const;
 const AUTHOR = { author: { select: { id: true, name: true } } } as const;
@@ -22,9 +23,11 @@ export class FormulaCollaborationService {
     private readonly requesterMail: RequesterMailService,
   ) {}
 
-  private async lineageOf(teamId: string, id: string) {
+  /** Lignée d'une formule que l'utilisateur peut voir (ou modifier, avec mode 'edit'). */
+  private async lineageOf(user: AuthUser, id: string, mode: 'view' | 'edit' = 'view') {
+    const access = mode === 'edit' ? editableFormulaWhere(user) : visibleFormulaWhere(user);
     const formula = await this.prisma.formula.findFirst({
-      where: { id, teamId },
+      where: { id, AND: [access] },
       select: { id: true, rootFormulaId: true, name: true, version: true },
     });
     if (!formula) throw new NotFoundException(`Formula "${id}" not found`);
@@ -33,7 +36,7 @@ export class FormulaCollaborationService {
 
   /** Le résultat visé : commun à toutes les versions, modifiable même si une version est finalisée. */
   async updateDescription(user: AuthUser, id: string, description: string | null | undefined) {
-    const { rootId } = await this.lineageOf(user.teamId, id);
+    const { rootId } = await this.lineageOf(user, id, 'edit');
     const value = description?.trim() || null;
     await this.prisma.formula.updateMany({
       where: { teamId: user.teamId, OR: [{ id: rootId }, { rootFormulaId: rootId }] },
@@ -44,7 +47,7 @@ export class FormulaCollaborationService {
 
   /** Dates de début et de fin de la formule, communes à toutes ses versions. */
   async updateSchedule(user: AuthUser, id: string, dates: { startDate?: string | null; endDate?: string | null }) {
-    const { rootId } = await this.lineageOf(user.teamId, id);
+    const { rootId } = await this.lineageOf(user, id, 'edit');
     const toDate = (v: string | null | undefined) => (v === undefined ? undefined : v ? new Date(v) : null);
     const data = { startDate: toDate(dates.startDate), endDate: toDate(dates.endDate) };
     const current = await this.prisma.formula.findUnique({ where: { id: rootId }, select: { startDate: true, endDate: true } });
@@ -66,9 +69,24 @@ export class FormulaCollaborationService {
    * et la plateforme d'origine est prévenue par webhook.
    */
   async markFinal(user: AuthUser, id: string) {
-    const { rootId } = await this.lineageOf(user.teamId, id);
+    const { rootId } = await this.lineageOf(user, id, 'edit');
+    // Un brouillon désigné final est signé au passage : mêmes règles que la signature.
+    const version = await this.prisma.formula.findFirstOrThrow({ where: { id, teamId: user.teamId }, select: { status: true, ownerId: true } });
+    const signs = version.status !== 'completed';
+    if (signs && version.ownerId && version.ownerId !== user.id && user.role !== 'admin') {
+      throw new ForbiddenException('Seul le propriétaire de la formule ou un administrateur peut la signer.');
+    }
     const completedRequestId = await this.prisma.$transaction(async (tx) => {
-      await tx.formula.update({ where: { id }, data: { status: 'completed' } });
+      if (signs) {
+        await tx.formula.update({
+          where: { id },
+          data: { status: 'completed', signedById: user.id, signedByName: user.name, signedAt: new Date() },
+        });
+        await tx.formula.updateMany({
+          where: { teamId: user.teamId, OR: [{ id: rootId }, { rootFormulaId: rootId }] },
+          data: { ownerId: user.id },
+        });
+      }
       await tx.formula.updateMany({
         where: { teamId: user.teamId, OR: [{ id: rootId }, { rootFormulaId: rootId }] },
         data: { finalVersionId: id },
@@ -100,7 +118,7 @@ export class FormulaCollaborationService {
   }
 
   async unmarkFinal(user: AuthUser, id: string) {
-    const { rootId } = await this.lineageOf(user.teamId, id);
+    const { rootId } = await this.lineageOf(user, id, 'edit');
     await this.prisma.formula.updateMany({
       where: { teamId: user.teamId, OR: [{ id: rootId }, { rootFormulaId: rootId }] },
       data: { finalVersionId: null },
@@ -110,7 +128,7 @@ export class FormulaCollaborationService {
 
   /** Toutes les versions d'une formule, pour la page de suivi (graphique et liste). */
   async lineage(user: AuthUser, id: string) {
-    const { rootId } = await this.lineageOf(user.teamId, id);
+    const { rootId } = await this.lineageOf(user, id);
     const versions = await this.prisma.formula.findMany({
       where: { teamId: user.teamId, OR: [{ id: rootId }, { rootFormulaId: rootId }] },
       orderBy: { version: 'asc' },
@@ -148,7 +166,7 @@ export class FormulaCollaborationService {
   // ---------- Notes (par version) ----------
 
   async listNotes(user: AuthUser, id: string) {
-    await this.lineageOf(user.teamId, id);
+    await this.lineageOf(user, id);
     return this.prisma.formulaNote.findMany({
       where: { formulaId: id },
       orderBy: { createdAt: 'desc' },
@@ -157,7 +175,7 @@ export class FormulaCollaborationService {
   }
 
   async addNote(user: AuthUser, id: string, body: string) {
-    await this.lineageOf(user.teamId, id);
+    await this.lineageOf(user, id);
     return this.prisma.formulaNote.create({
       data: { formulaId: id, body: body.trim(), authorId: user.id, authorName: user.name },
       include: AUTHOR,
@@ -165,7 +183,7 @@ export class FormulaCollaborationService {
   }
 
   async deleteNote(user: AuthUser, id: string, noteId: string) {
-    await this.lineageOf(user.teamId, id);
+    await this.lineageOf(user, id);
     const note = await this.prisma.formulaNote.findFirst({ where: { id: noteId, formulaId: id } });
     if (!note) throw new NotFoundException('Note introuvable.');
     if (note.authorId !== user.id && user.role !== 'admin') {
@@ -177,7 +195,7 @@ export class FormulaCollaborationService {
   // ---------- Discussion d'équipe (par formule, toutes versions) ----------
 
   async listMessages(user: AuthUser, id: string) {
-    const { rootId } = await this.lineageOf(user.teamId, id);
+    const { rootId } = await this.lineageOf(user, id);
     return this.prisma.formulaMessage.findMany({
       where: { rootFormulaId: rootId },
       orderBy: { createdAt: 'asc' },
@@ -187,7 +205,7 @@ export class FormulaCollaborationService {
   }
 
   async postMessage(user: AuthUser, id: string, body: string, mentionUserIds: string[] = []) {
-    const lineage = await this.lineageOf(user.teamId, id);
+    const lineage = await this.lineageOf(user, id);
     // On ne notifie que de vrais membres de l'équipe, jamais soi-même.
     const mentioned = await this.prisma.user.findMany({
       where: { teamId: user.teamId, id: { in: [...new Set(mentionUserIds)].filter((m) => m !== user.id) } },

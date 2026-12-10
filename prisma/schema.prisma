@@ -44,6 +44,11 @@ model User {
 
   team                  Team                 @relation(fields: [teamId], references: [id], onDelete: Cascade)
   formulas              Formula[]
+  ownedFormulas         Formula[]            @relation("FormulaOwner")
+  signedFormulas        Formula[]            @relation("FormulaSigner")
+  formulaShares         FormulaShare[]       @relation("FormulaShareUser")
+  formulaSharesGiven    FormulaShare[]       @relation("FormulaShareBy")
+  hiddenFormulas        FormulaHidden[]
   createdStabilityTests StabilityTest[]      @relation("StabilityTestCreator")
   stabilityWatches      StabilityWatcher[]
   stabilityDigests      StabilityDigestLog[]
@@ -180,10 +185,25 @@ model Formula {
   messages      FormulaMessage[]
   notifications Notification[]
 
+  // Visibilité de la lignée (copiée sur chaque version) : private | restricted | team.
+  ownerId    String? @map("owner_id")
+  owner      User?   @relation("FormulaOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  visibility String  @default("team") @db.VarChar(16)
+  // Signature (finalisation) de cette version.
+  signedById   String?   @map("signed_by_id")
+  signedBy     User?     @relation("FormulaSigner", fields: [signedById], references: [id], onDelete: SetNull)
+  signedByName String?   @map("signed_by_name")
+  signedAt     DateTime? @map("signed_at")
+  // Partages nominatifs, portés par la racine de la lignée.
+  shares     FormulaShare[]
+  // Utilisateurs qui ont retiré la lignée de leurs listes (portés par la racine).
+  hiddenFor  FormulaHidden[]
+
   teamId String @map("team_id")
   team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
 
   @@index([teamId])
+  @@index([ownerId])
   @@index([rootFormulaId])
   @@unique([teamId, code])
   @@map("formulas")
@@ -805,4 +825,35 @@ model Embedding {
   @@unique([sourceType, sourceId, chunkIndex])
   @@index([teamId, sourceType])
   @@map("embeddings")
+}
+
+/// Partage nominatif d'une lignée de formules (visibilité « restricted »).
+model FormulaShare {
+  id            String   @id @default(uuid())
+  rootFormulaId String   @map("root_formula_id")
+  rootFormula   Formula  @relation(fields: [rootFormulaId], references: [id], onDelete: Cascade)
+  userId        String   @map("user_id")
+  user          User     @relation("FormulaShareUser", fields: [userId], references: [id], onDelete: Cascade)
+  canEdit       Boolean  @default(false) @map("can_edit")
+  sharedById    String?  @map("shared_by_id")
+  sharedBy      User?    @relation("FormulaShareBy", fields: [sharedById], references: [id], onDelete: SetNull)
+  sharedByName  String?  @map("shared_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([rootFormulaId, userId])
+  @@index([userId])
+  @@map("formula_shares")
+}
+
+/// Lignée retirée des listes d'un utilisateur (« supprimer pour moi »).
+model FormulaHidden {
+  rootFormulaId String   @map("root_formula_id")
+  rootFormula   Formula  @relation(fields: [rootFormulaId], references: [id], onDelete: Cascade)
+  userId        String   @map("user_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@id([rootFormulaId, userId])
+  @@index([userId])
+  @@map("formula_hidden")
 }

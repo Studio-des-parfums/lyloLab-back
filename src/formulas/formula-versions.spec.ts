@@ -4,7 +4,12 @@ import { FormulasService } from './formulas.service.js';
 const user = { id: 'u1', name: 'Polux', email: 'p@x.fr', role: 'member' as const, teamId: 't1' };
 const dto = { name: 'Soleil', facets: {}, adjustments: {}, lines: [] };
 
-function setup(formulas: Record<string, { id: string; rootFormulaId: string | null; projectId: string | null; version: number; code?: string | null; finalVersionId?: string | null }>) {
+function setup(raw: Record<string, { id: string; rootFormulaId: string | null; projectId: string | null; version: number; code?: string | null; finalVersionId?: string | null }>) {
+  // Lignée dont l'utilisateur est propriétaire : il a tous les droits.
+  const formulas = Object.fromEntries(
+    Object.entries(raw).map(([k, f]) => [k, { ...f, ownerId: 'u1', visibility: 'private', shares: [], root: null }]),
+  );
+  let created: Record<string, unknown> | null = null;
   const tx = {
     formula: {
       findFirst: vi.fn(async ({ where }: { where: { id: string } }) => formulas[where.id] ?? null),
@@ -13,7 +18,7 @@ function setup(formulas: Record<string, { id: string; rootFormulaId: string | nu
         const versions = Object.values(formulas).filter((f) => f.id === root || f.rootFormulaId === root).map((f) => f.version);
         return { _max: { version: versions.length ? Math.max(...versions) : null } };
       }),
-      create: vi.fn(async ({ data }) => data),
+      create: vi.fn(async ({ data }) => (created = { id: 'new', ...data })),
       findMany: vi.fn(async (args?: { select?: { code?: boolean } }) =>
         args?.select?.code ? Object.values(formulas).map((f) => ({ code: f.code ?? null })) : ([] as { id: string }[]),
       ),
@@ -24,6 +29,7 @@ function setup(formulas: Record<string, { id: string; rootFormulaId: string | nu
     },
     formulationRequest: { updateMany: vi.fn(async () => ({ count: 0 })) },
     formulaMessage: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    formulaShare: { updateMany: vi.fn(async () => ({ count: 0 })) },
   };
   const prisma = {
     material: { count: vi.fn(async () => 0) },
@@ -31,7 +37,12 @@ function setup(formulas: Record<string, { id: string; rootFormulaId: string | nu
     formula: { findFirst: vi.fn(async ({ where }: { where: { id: string } }) => formulas[where.id] ?? null) },
     $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
-  return { service: new FormulasService(prisma as never, {} as never), tx };
+  const service = new FormulasService(prisma as never, {} as never);
+  // Après création, le service relit la formule : on renvoie ce qui vient d'être créé.
+  const findOne = service.findOne.bind(service);
+  service.findOne = (async (u: typeof user, id: string) =>
+    id === 'new' && created ? created : findOne(u, id)) as typeof service.findOne;
+  return { service, tx };
 }
 
 describe('formula versions', () => {
@@ -75,12 +86,13 @@ describe('formula versions', () => {
   it('promotes the oldest remaining version when v1 is deleted', async () => {
     const { service, tx } = setup(lineage);
     tx.formula.findMany.mockResolvedValueOnce([{ id: 'v2' }, { id: 'v3' }]);
-    await service.remove('t1', 'v1');
+    await service.remove(user, 'v1');
     expect(tx.formula.update).toHaveBeenCalledWith({ where: { id: 'v2' }, data: { rootFormulaId: null } });
     expect(tx.formula.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['v3'] } }, data: { rootFormulaId: 'v2' } });
     expect(tx.formula.updateMany).toHaveBeenCalledWith({ where: { finalVersionId: 'v1' }, data: { finalVersionId: null } });
     expect(tx.formulationRequest.updateMany).toHaveBeenCalledWith({ where: { formulaId: 'v1' }, data: { formulaId: 'v2' } });
     expect(tx.formulaMessage.updateMany).toHaveBeenCalledWith({ where: { rootFormulaId: 'v1' }, data: { rootFormulaId: 'v2' } });
+    expect(tx.formulaShare.updateMany).toHaveBeenCalledWith({ where: { rootFormulaId: 'v1' }, data: { rootFormulaId: 'v2' } });
     expect(tx.formula.delete).toHaveBeenCalledWith({ where: { id: 'v1' } });
   });
 });

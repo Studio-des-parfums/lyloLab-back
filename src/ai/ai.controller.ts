@@ -20,7 +20,7 @@ export class AiController {
 
   @Post('chat')
   chat(@CurrentUser() user: AuthUser, @Body() dto: ChatDto) {
-    return this.aiService.chat(user.teamId, dto);
+    return this.aiService.chat(user, dto);
   }
 
   /** Voice input: transcribes an audio recording (multipart field "audio"). */
@@ -56,7 +56,7 @@ export class AiController {
     const abort = new AbortController();
     res.on('close', () => abort.abort());
 
-    for await (const event of this.aiService.chatStream(user.teamId, dto, abort.signal)) {
+    for await (const event of this.aiService.chatStream(user, dto, abort.signal)) {
       if (abort.signal.aborted) break;
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     }
