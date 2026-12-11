@@ -8,9 +8,14 @@ import {
   Post,
   Put,
   Query,
+  BadRequestException,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser, type AuthUser } from '../auth/auth-user.js';
 import { FormulasService } from './formulas.service.js';
+import { FormulaPdfMailService, MAX_FORMULA_PDF_BYTES } from './formula-pdf-mail.service.js';
 import { CreateFormulaDto } from './dto/create-formula.dto.js';
 import { UpdateFormulaStatusDto } from './dto/update-formula-status.dto.js';
 import { UpdateSharingDto } from './dto/update-sharing.dto.js';
@@ -20,7 +25,37 @@ const SCOPES: FormulaScope[] = ['mine', 'shared', 'team', 'all'];
 
 @Controller('formulas')
 export class FormulasController {
-  constructor(private readonly formulasService: FormulasService) {}
+  constructor(
+    private readonly formulasService: FormulasService,
+    private readonly pdfMail: FormulaPdfMailService,
+  ) {}
+
+  /** Envoie le PDF de la formule (multipart : file, userIds et emails externes en JSON, message facultatif). */
+  @Post(':id/send-pdf')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FORMULA_PDF_BYTES } }))
+  sendPdf(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @UploadedFile() file: { buffer: Buffer } | undefined,
+    @Body('userIds') userIdsJson?: string,
+    @Body('emails') emailsJson?: string,
+    @Body('message') message?: string,
+  ) {
+    if (!file) throw new BadRequestException('Aucun PDF reçu.');
+    const parseList = (json: string | undefined): string[] => {
+      let list: unknown;
+      try {
+        list = JSON.parse(json ?? '[]');
+      } catch {
+        throw new BadRequestException('Destinataires illisibles.');
+      }
+      if (!Array.isArray(list) || !list.every((u): u is string => typeof u === 'string')) {
+        throw new BadRequestException('Destinataires illisibles.');
+      }
+      return list;
+    };
+    return this.pdfMail.send(user, id, parseList(userIdsJson), parseList(emailsJson), file.buffer, message);
+  }
 
   @Get()
   findAll(
