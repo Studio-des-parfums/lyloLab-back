@@ -348,37 +348,18 @@ export class FormulasService {
    * ou n'importe quel éditeur si la formule n'a pas encore de propriétaire. Le signataire devient
    * propriétaire de toute la lignée.
    */
+  /** Retire la signature. Signer passe uniquement par la désignation de la version finale (markFinal). */
   async updateStatus(user: AuthUser, id: string, dto: UpdateFormulaStatusDto) {
+    if (dto.status === 'completed') {
+      throw new BadRequestException("Une formule se signe en la désignant version finale, depuis l'arbre des versions.");
+    }
     const existing = await this.findEditable(user, id);
-    const canSign = existing.access.canManage || !existing.ownerId;
-    if (!canSign) {
-      throw new ForbiddenException(
-        dto.status === 'completed'
-          ? 'Seul le propriétaire de la formule ou un administrateur peut la signer.'
-          : 'Seul le propriétaire de la formule ou un administrateur peut retirer sa signature.',
-      );
+    if (!existing.access.canManage && existing.ownerId) {
+      throw new ForbiddenException('Seul le propriétaire de la formule ou un administrateur peut retirer sa signature.');
     }
-    if (dto.status === 'completed' && !existing.ifraCategory) {
-      throw new BadRequestException(
-        'Choisissez la catégorie IFRA du produit avant de signer la formule.',
-      );
-    }
-    if (dto.status !== 'completed') {
-      return this.prisma.formula.update({
-        where: { id },
-        data: { status: dto.status, signedById: null, signedByName: null, signedAt: null },
-      });
-    }
-    const rootId = existing.rootFormulaId ?? existing.id;
-    return this.prisma.$transaction(async (tx) => {
-      await tx.formula.updateMany({
-        where: { teamId: user.teamId, OR: [{ id: rootId }, { rootFormulaId: rootId }] },
-        data: { ownerId: user.id },
-      });
-      return tx.formula.update({
-        where: { id },
-        data: { status: 'completed', signedById: user.id, signedByName: user.name, signedAt: new Date() },
-      });
+    return this.prisma.formula.update({
+      where: { id },
+      data: { status: dto.status, signedById: null, signedByName: null, signedAt: null },
     });
   }
 

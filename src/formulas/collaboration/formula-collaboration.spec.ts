@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { FormulaCollaborationService } from './formula-collaboration.service.js';
 
 const user = { id: 'u1', name: 'Dwain', email: 'd@x.fr', role: 'member' as const, teamId: 't1' };
@@ -18,7 +18,7 @@ function setup(formula: { id: string; rootFormulaId: string | null } | null = { 
       findFirst: vi.fn(async () => (formula ? { ...formula, name: 'Soleil', version: 2 } : null)),
       updateMany: vi.fn(async () => ({ count: 2 })),
       update: vi.fn(async () => ({})),
-      findFirstOrThrow: vi.fn(async () => ({ status: 'draft', ownerId: 'u1' as string | null })),
+      findFirstOrThrow: vi.fn(async () => ({ status: 'draft', ownerId: 'u1' as string | null, ifraCategory: '4' as string | null })),
       findUniqueOrThrow: vi.fn(async () => ({
         name: 'Soleil', code: 'SOL', version: 2, description: 'Un floral solaire',
         project: { name: 'Été', client: { company: 'Maison X', contactFirstName: null, contactLastName: null } },
@@ -134,9 +134,16 @@ describe('FormulaCollaborationService', () => {
     });
   });
 
+  it('refuses to sign a draft without IFRA category when marking it final', async () => {
+    const { service, prisma, tx } = setup();
+    prisma.formula.findFirstOrThrow.mockResolvedValueOnce({ status: 'draft', ownerId: 'u1', ifraCategory: null });
+    await expect(service.markFinal(user, 'v2')).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.formula.update).not.toHaveBeenCalled();
+  });
+
   it("refuses to mark someone else's draft as final (it would sign it)", async () => {
     const { service, prisma, tx } = setup();
-    prisma.formula.findFirstOrThrow.mockResolvedValueOnce({ status: 'draft', ownerId: 'u2' });
+    prisma.formula.findFirstOrThrow.mockResolvedValueOnce({ status: 'draft', ownerId: 'u2', ifraCategory: '4' });
     await expect(service.markFinal(user, 'v2')).rejects.toBeInstanceOf(ForbiddenException);
     expect(tx.formula.update).not.toHaveBeenCalled();
   });
