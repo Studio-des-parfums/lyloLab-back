@@ -152,6 +152,10 @@ model MaterialStock {
   location   String?
   stockGrams Float?  @map("stock_grams")
   stockNote  String? @map("stock_note")
+  /// Prix d'achat chez ce fournisseur, en € par kg.
+  pricePerKg  Float?  @map("price_per_kg")
+  /// Numéro de lot du fournisseur.
+  batchNumber String? @map("batch_number")
   source     String  @default("rangement")
 
   material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)

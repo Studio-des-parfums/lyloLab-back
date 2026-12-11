@@ -239,6 +239,8 @@ export class MaterialsService {
         location: cleanText(dto.location) ?? null,
         stockGrams: dto.stockGrams ?? null,
         stockNote: cleanText(dto.stockNote) ?? null,
+        pricePerKg: dto.pricePerKg ?? null,
+        batchNumber: cleanText(dto.batchNumber) ?? null,
         source: MANUAL_STOCK_SOURCE,
       },
     });
@@ -270,6 +272,10 @@ export class MaterialsService {
         ...(dto.stockGrams !== undefined ? { stockGrams: dto.stockGrams } : {}),
         ...(dto.stockNote !== undefined
           ? { stockNote: cleanText(dto.stockNote) ?? null }
+          : {}),
+        ...(dto.pricePerKg !== undefined ? { pricePerKg: dto.pricePerKg } : {}),
+        ...(dto.batchNumber !== undefined
+          ? { batchNumber: cleanText(dto.batchNumber) ?? null }
           : {}),
       },
     });

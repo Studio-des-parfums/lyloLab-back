@@ -25,6 +25,15 @@ export class CreateMaterialStockDto {
   @IsOptional()
   @IsString()
   stockNote?: string | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  pricePerKg?: number | null;
+
+  @IsOptional()
+  @IsString()
+  batchNumber?: string | null;
 }
 
 export class UpdateMaterialStockDto {
@@ -53,4 +62,13 @@ export class UpdateMaterialStockDto {
   @IsOptional()
   @IsString()
   stockNote?: string | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  pricePerKg?: number | null;
+
+  @IsOptional()
+  @IsString()
+  batchNumber?: string | null;
 }
