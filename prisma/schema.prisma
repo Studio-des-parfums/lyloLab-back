@@ -159,6 +159,7 @@ model MaterialStock {
   source     String  @default("rangement")
 
   material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  formulaLines FormulaLine[]
 
   @@index([materialId])
   @@map("material_stocks")
@@ -287,6 +288,11 @@ model FormulaLine {
 
   formula  Formula  @relation(fields: [formulaId], references: [id], onDelete: Cascade)
   material Material @relation(fields: [materialId], references: [id])
+  /// Quantité pesée en grammes, saisie à la main ; base du coût.
+  grams    Float?
+  /// Lot choisi pour cette ligne (prix/kg utilisé) ; null si aucun.
+  stockId  Int?           @map("stock_id")
+  stock    MaterialStock? @relation(fields: [stockId], references: [id], onDelete: SetNull)
 
   @@map("formula_lines")
 }

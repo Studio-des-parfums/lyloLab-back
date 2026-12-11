@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsNumber, IsObject, IsOptional, IsString, Max, Min, MinLength, ValidateNested, MaxLength } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, Min, MinLength, ValidateNested, MaxLength } from 'class-validator';
 
 /** Catégories de produits finis IFRA (51e amendement). */
 export const IFRA_CATEGORY_CODES = [
@@ -36,6 +36,17 @@ export class CreateFormulaLineDto {
   @IsOptional()
   @IsString()
   replacesMaterialName?: string | null;
+
+  /** Quantité pesée (g), saisie à la main : base du coût. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  grams?: number | null;
+
+  /** Lot (stock de la matière) choisi pour cette ligne : donne le prix/kg. */
+  @IsOptional()
+  @IsInt()
+  stockId?: number | null;
 }
 
 export class CreateFormulaDto {
