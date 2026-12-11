@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import {
   ForbiddenException,
   Injectable,
@@ -5,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { syncOfficialRegulations } from './regulation-sync.js';
+import { ifraAmendmentOf, type IfraEntry } from './regulation-rules.js';
+import { explodeAccords, type AccordLine } from './accord-composition.js';
 import type {
   CreateRegulationDto,
   UpdateRegulationDto,
@@ -31,6 +34,21 @@ export interface RegulationDetail extends RegulationSummary {
     maxPercent: number | null;
     detail: string | null;
     note: string | null;
+    /** IFRA regulations: the Standard the material is linked to. */
+    ifra: IfraEntry | null;
+  }[];
+  /** IFRA regulations: every Standard of the amendment. */
+  ifraStandards: {
+    id: number;
+    name: string;
+    casNumbers: string[];
+    type: string;
+    reason: string | null;
+    publishedIn: number | null;
+    limits: unknown;
+    newCreation: Date | null;
+    existingCreation: Date | null;
+    page: number | null;
   }[];
   substances: { name: string; casNumber: string | null }[];
   sources: {
@@ -93,6 +111,15 @@ export class RegulationsService {
       },
     });
     if (!r) throw new NotFoundException(`Réglementation "${id}" introuvable`);
+    const amendment = r.code ? ifraAmendmentOf(r.code) : null;
+    const ifraStandards =
+      amendment === null
+        ? []
+        : await this.prisma.ifraStandard.findMany({
+            where: { amendment },
+            orderBy: { name: 'asc' },
+            omit: { amendment: true },
+          });
     return {
       id: r.id,
       name: r.name,
@@ -110,6 +137,11 @@ export class RegulationsService {
         maxPercent: e.maxPercent,
         detail: e.detail,
         note: e.note,
+        ifra: (e.ifra as IfraEntry | null) ?? null,
+      })),
+      ifraStandards: ifraStandards.map((s) => ({
+        ...s,
+        casNumbers: s.casNumbers as string[],
       })),
       substances: r.substances,
       sources: r.sources.map(({ source: { id: _id, ...source } }) => source),
@@ -132,6 +164,91 @@ export class RegulationsService {
       materialId: e.materialId,
       maxPercent: e.maxPercent!,
     }));
+  }
+
+  /**
+   * IFRA Standard of each of the team's materials, for the IFRA amendment in
+   * force (the most recent "ifra-N" regulation in force), used by formulas to
+   * read the limit of their product category.
+   */
+  async ifraLimits(teamId: string) {
+    const regulations = await this.prisma.regulation.findMany({
+      where: { teamId: null, status: 'in_force', code: { startsWith: 'ifra-' } },
+      select: { id: true, code: true },
+    });
+    const current = regulations
+      .map((r) => ({ ...r, amendment: ifraAmendmentOf(r.code!) }))
+      .filter((r) => r.amendment !== null)
+      .sort((a, b) => b.amendment! - a.amendment!)[0];
+    const accords = await this.accordCompositions(teamId);
+    if (!current) return { amendment: null, materials: [], accords };
+    const entries = await this.prisma.regulationEntry.findMany({
+      where: {
+        regulationId: current.id,
+        material: { teamId },
+        ifra: { not: Prisma.DbNull },
+      },
+      select: { materialId: true, ifra: true },
+    });
+    return {
+      amendment: current.amendment,
+      materials: entries.map((e) => ({
+        materialId: e.materialId,
+        ...(e.ifra as unknown as IfraEntry),
+      })),
+      accords,
+    };
+  }
+
+  /**
+   * Composition of the team's accords (materials made from a formula):
+   * the direct ingredients for display, and the pure materials once nested
+   * accords are exploded, so IFRA limits can be summed per substance.
+   */
+  private async accordCompositions(teamId: string) {
+    const accordMaterials = await this.prisma.material.findMany({
+      where: { teamId, sourceFormulaId: { not: null } },
+      select: {
+        id: true,
+        sourceFormula: {
+          select: {
+            id: true,
+            name: true,
+            lines: {
+              select: {
+                materialId: true,
+                quantity: true,
+                concentration: true,
+                material: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const lines = new Map<string, AccordLine[]>();
+    for (const accord of accordMaterials) {
+      if (accord.sourceFormula) lines.set(accord.id, accord.sourceFormula.lines);
+    }
+    const exploded = explodeAccords(lines);
+    return accordMaterials
+      .filter((accord) => accord.sourceFormula)
+      .map((accord) => {
+        const formula = accord.sourceFormula!;
+        const total = formula.lines.reduce((sum, l) => sum + Math.max(l.quantity, 0), 0);
+        return {
+          materialId: accord.id,
+          formulaId: formula.id,
+          formulaName: formula.name,
+          ingredients: formula.lines.map((l) => ({
+            materialId: l.materialId,
+            name: l.material.name,
+            percent: total > 0 ? (l.quantity / total) * 100 : 0,
+            concentration: l.concentration,
+          })),
+          components: exploded.get(accord.id) ?? [],
+        };
+      });
   }
 
   /** Recomputes the official regulations of the team's materials. */

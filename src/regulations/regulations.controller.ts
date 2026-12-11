@@ -32,6 +32,12 @@ export class RegulationsController {
     return this.regulations.customLimits(user.teamId);
   }
 
+  /** IFRA Standard of each material, with its limits by product category. */
+  @Get('ifra-limits')
+  ifraLimits(@CurrentUser() user: AuthUser) {
+    return this.regulations.ifraLimits(user.teamId);
+  }
+
   /** Recomputes the material ↔ official regulation links of the team. */
   @Post('sync')
   async sync(@CurrentUser() user: AuthUser) {

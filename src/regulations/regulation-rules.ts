@@ -41,7 +41,27 @@ export interface RuleHit {
   /** 0 when banned, null when the regulation sets no number. */
   maxPercent: number | null;
   detail: string | null;
+  /** IFRA entries: the matched Standard. */
+  ifra?: IfraEntry;
 }
+
+/** Max % in the finished product: a number, null (no restriction), 0 (not permitted) or a note. */
+export type IfraLimit = number | string | null;
+
+/** An IFRA Standard, as used to link materials to an IFRA amendment. */
+export interface IfraStandardRef {
+  id: number;
+  name: string;
+  casNumbers: string[];
+  /** RESTRICTION, PROHIBITION, SPECIFICATION or a combination. */
+  type: string;
+  reason: string | null;
+  publishedIn: number | null;
+  /** By product category ("1", "5A"…). Empty for a plain prohibition. */
+  limits: Record<string, IfraLimit>;
+}
+
+export type IfraEntry = Omit<IfraStandardRef, 'casNumbers'>;
 
 export interface SubstanceList {
   /** Normalized names and aliases. */
@@ -54,6 +74,45 @@ export interface RuleContext {
   substances: Map<string, SubstanceList>;
   /** How the substance list of a regulation without a dedicated rule applies, by code. */
   substanceRules?: Map<string, 'declare' | 'ban'>;
+  /** Standards of each IFRA amendment regulation ("ifra-51"…), by CAS number. */
+  ifraStandards?: Map<string, Map<string, IfraStandardRef>>;
+}
+
+/** Code of the regulation of an IFRA amendment: "ifra-51" → 51. */
+export const ifraAmendmentOf = (code: string): number | null => {
+  const match = /^ifra-(\d+)$/.exec(code);
+  return match ? Number(match[1]) : null;
+};
+
+const IFRA_TYPES: Record<string, string> = {
+  RESTRICTION: 'Restriction',
+  PROHIBITION: 'Interdiction',
+  SPECIFICATION: 'Spécification',
+};
+
+/** Material linked to an IFRA Standard through its CAS number. */
+export function matchIfraStandard(
+  material: RuleMaterial,
+  standards: Map<string, IfraStandardRef>,
+): RuleHit | null {
+  const standard = splitCas(material.casNumber)
+    .map((cas) => standards.get(cas))
+    .find(Boolean);
+  if (!standard) return null;
+  const { casNumbers: _cas, ...ifra } = standard;
+  // A plain prohibition has no limit table: banned in every category.
+  const banned =
+    standard.type.startsWith('PROHIBITION') &&
+    Object.keys(standard.limits).length === 0;
+  return {
+    status: standard.type
+      .split(' / ')
+      .map((t) => IFRA_TYPES[t] ?? t)
+      .join(' / '),
+    maxPercent: banned ? 0 : null,
+    detail: standard.name,
+    ifra,
+  };
 }
 
 const EMPTY_LIST: SubstanceList = { names: new Set(), cas: new Set() };
@@ -243,6 +302,8 @@ export function applyRule(
   ctx: RuleContext,
 ): RuleHit | null {
   const regulatory = (material.regulatory ?? {}) as Regulatory;
+  const ifra = ctx.ifraStandards?.get(code);
+  if (ifra && ifra.size > 0) return matchIfraStandard(material, ifra);
   const rule = RULES[code];
   if (rule) return rule(regulatory, material, ctx);
   const kind = ctx.substanceRules?.get(code);

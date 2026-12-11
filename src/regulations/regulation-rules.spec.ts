@@ -162,6 +162,43 @@ describe('regulation rules', () => {
     ).toBeNull();
   });
 
+  it('links materials to IFRA Standards by CAS number', () => {
+    const citral = {
+      id: 1,
+      name: 'Citral',
+      casNumbers: ['5392-40-5'],
+      type: 'RESTRICTION',
+      reason: 'DERMAL SENSITIZATION',
+      publishedIn: 49,
+      limits: { '4': 0.6, '12': null },
+    };
+    const banned = { ...citral, id: 2, name: 'AETT', casNumbers: ['88-29-9'], type: 'PROHIBITION', limits: {} };
+    const ifraCtx: RuleContext = {
+      ...ctx,
+      ifraStandards: new Map([
+        ['ifra-51', new Map([['5392-40-5', citral], ['88-29-9', banned]])],
+      ]),
+    };
+    expect(applyRule('ifra-51', material({}, null, '5392-40-5'), ifraCtx)).toEqual({
+      status: 'Restriction',
+      maxPercent: null,
+      detail: 'Citral',
+      ifra: {
+        id: 1,
+        name: 'Citral',
+        type: 'RESTRICTION',
+        reason: 'DERMAL SENSITIZATION',
+        publishedIn: 49,
+        limits: { '4': 0.6, '12': null },
+      },
+    });
+    expect(applyRule('ifra-51', material({}, null, '88-29-9'), ifraCtx)).toMatchObject({
+      status: 'Interdiction',
+      maxPercent: 0,
+    });
+    expect(applyRule('ifra-51', material({}, null, '1-11-1'), ifraCtx)).toBeNull();
+  });
+
   it('returns null for an unknown code', () => {
     expect(
       applyRule('unknown', material({ ifraLimit: '1 %' }), ctx),
