@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { syncOfficialRegulations } from './regulation-sync.js';
 import { ifraAmendmentOf, type IfraEntry } from './regulation-rules.js';
+import { explodeAccords, type AccordLine } from './accord-composition.js';
 import type {
   CreateRegulationDto,
   UpdateRegulationDto,
@@ -179,7 +180,8 @@ export class RegulationsService {
       .map((r) => ({ ...r, amendment: ifraAmendmentOf(r.code!) }))
       .filter((r) => r.amendment !== null)
       .sort((a, b) => b.amendment! - a.amendment!)[0];
-    if (!current) return { amendment: null, materials: [] };
+    const accords = await this.accordCompositions(teamId);
+    if (!current) return { amendment: null, materials: [], accords };
     const entries = await this.prisma.regulationEntry.findMany({
       where: {
         regulationId: current.id,
@@ -194,7 +196,59 @@ export class RegulationsService {
         materialId: e.materialId,
         ...(e.ifra as unknown as IfraEntry),
       })),
+      accords,
     };
+  }
+
+  /**
+   * Composition of the team's accords (materials made from a formula):
+   * the direct ingredients for display, and the pure materials once nested
+   * accords are exploded, so IFRA limits can be summed per substance.
+   */
+  private async accordCompositions(teamId: string) {
+    const accordMaterials = await this.prisma.material.findMany({
+      where: { teamId, sourceFormulaId: { not: null } },
+      select: {
+        id: true,
+        sourceFormula: {
+          select: {
+            id: true,
+            name: true,
+            lines: {
+              select: {
+                materialId: true,
+                quantity: true,
+                concentration: true,
+                material: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const lines = new Map<string, AccordLine[]>();
+    for (const accord of accordMaterials) {
+      if (accord.sourceFormula) lines.set(accord.id, accord.sourceFormula.lines);
+    }
+    const exploded = explodeAccords(lines);
+    return accordMaterials
+      .filter((accord) => accord.sourceFormula)
+      .map((accord) => {
+        const formula = accord.sourceFormula!;
+        const total = formula.lines.reduce((sum, l) => sum + Math.max(l.quantity, 0), 0);
+        return {
+          materialId: accord.id,
+          formulaId: formula.id,
+          formulaName: formula.name,
+          ingredients: formula.lines.map((l) => ({
+            materialId: l.materialId,
+            name: l.material.name,
+            percent: total > 0 ? (l.quantity / total) * 100 : 0,
+            concentration: l.concentration,
+          })),
+          components: exploded.get(accord.id) ?? [],
+        };
+      });
   }
 
   /** Recomputes the official regulations of the team's materials. */

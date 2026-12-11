@@ -597,6 +597,9 @@ export class FormulasService {
     const allergens = new Set<string>();
     let mostRestrictiveLimit: number | null = null;
     const notes: Partial<Record<keyof MaterialRegulatory, string[]>> = {};
+    // Quantities are volumes, not percentages: the share of an ingredient is
+    // its quantity over the formula total.
+    const total = lines.reduce((sum, line) => sum + Math.max(line.quantity, 0), 0);
 
     for (const line of lines) {
       const reg = line.material.regulatory as MaterialRegulatory | null;
@@ -607,11 +610,12 @@ export class FormulasService {
       for (const allergen of reg.allergens ?? []) allergens.add(allergen);
 
       const ingredientLimit = parseIfraLimitPercent(reg.ifraLimit);
-      if (ingredientLimit !== null && line.quantity > 0) {
+      if (ingredientLimit !== null && line.quantity > 0 && total > 0) {
         // Scale the ingredient's own limit by how concentrated it is in this
         // blend: if it's capped at X% of the final fragrance and makes up
         // Y% of this material, the material itself can't exceed X/Y%.
-        const scaledLimit = (ingredientLimit / line.quantity) * 100;
+        const sharePercent = (line.quantity / total) * 100;
+        const scaledLimit = (ingredientLimit / sharePercent) * 100;
         if (mostRestrictiveLimit === null || scaledLimit < mostRestrictiveLimit) {
           mostRestrictiveLimit = scaledLimit;
         }
