@@ -4,12 +4,13 @@ import { FormulationRequestsModule } from '../formulation-requests/formulation-r
 import { RegulationsModule } from '../regulations/regulations.module.js';
 import { FormulasController } from './formulas.controller.js';
 import { FormulasService } from './formulas.service.js';
+import { FormulaPdfMailService } from './formula-pdf-mail.service.js';
 import { FormulaCollaborationController } from './collaboration/formula-collaboration.controller.js';
 import { FormulaCollaborationService } from './collaboration/formula-collaboration.service.js';
 
 @Module({
   imports: [RegulationsModule, ApiKeysModule, FormulationRequestsModule],
   controllers: [FormulasController, FormulaCollaborationController],
-  providers: [FormulasService, FormulaCollaborationService],
+  providers: [FormulasService, FormulaPdfMailService, FormulaCollaborationService],
 })
 export class FormulasModule {}

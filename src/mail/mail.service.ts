@@ -6,6 +6,7 @@ export interface MailMessage {
   subject: string;
   html: string;
   text: string;
+  attachments?: { filename: string; content: Buffer }[];
 }
 
 /** Transactional emails through Resend (RESEND_API_KEY, RESEND_FROM_EMAIL). */
