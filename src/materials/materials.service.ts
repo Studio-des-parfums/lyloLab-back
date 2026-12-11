@@ -228,14 +228,14 @@ export class MaterialsService {
   }
 
   async createStock(teamId: string, materialId: string, dto: CreateMaterialStockDto) {
-    await this.ensureMaterial(teamId, materialId);
+    const material = await this.ensureMaterial(teamId, materialId);
 
     await this.prisma.materialStock.create({
       data: {
         materialId,
-        label: dto.label.trim(),
+        // Plus de désignation saisie : la colonne garde le nom de la matière, comme à l'import.
+        label: material.name,
         supplier: cleanText(dto.supplier) ?? null,
-        producer: cleanText(dto.producer) ?? null,
         location: cleanText(dto.location) ?? null,
         stockGrams: dto.stockGrams ?? null,
         stockNote: cleanText(dto.stockNote) ?? null,
@@ -259,12 +259,8 @@ export class MaterialsService {
     await this.prisma.materialStock.update({
       where: { id: stockId },
       data: {
-        ...(dto.label !== undefined ? { label: dto.label.trim() } : {}),
         ...(dto.supplier !== undefined
           ? { supplier: cleanText(dto.supplier) ?? null }
-          : {}),
-        ...(dto.producer !== undefined
-          ? { producer: cleanText(dto.producer) ?? null }
           : {}),
         ...(dto.location !== undefined
           ? { location: cleanText(dto.location) ?? null }
@@ -292,7 +288,7 @@ export class MaterialsService {
   private async ensureMaterial(teamId: string, id: string) {
     const material = await this.prisma.material.findFirst({
       where: { id, teamId },
-      select: { id: true },
+      select: { id: true, name: true },
     });
     if (!material) {
       throw new NotFoundException(`Material "${id}" not found`);

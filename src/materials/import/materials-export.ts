@@ -23,7 +23,7 @@ export interface ExportMaterial {
   waterBase: boolean | null;
   descriptors: unknown;
   customFields: unknown;
-  stocks: { supplier: string | null; producer: string | null; location: string | null; stockGrams: number | null; stockNote: string | null }[];
+  stocks: { supplier: string | null; location: string | null; stockGrams: number | null; stockNote: string | null; pricePerKg: number | null; batchNumber: string | null }[];
 }
 
 const NATURE_LABELS: Record<string, string> = {
@@ -56,12 +56,14 @@ function fieldValue(m: ExportMaterial, key: ImportFieldKey): string | number {
       return m.waterBase == null ? '' : m.waterBase ? 'Oui' : 'Non';
     case 'supplier':
       return stockLines(m, (s) => s.supplier ?? '');
-    case 'producer':
-      return stockLines(m, (s) => s.producer ?? '');
     case 'location':
       return stockLines(m, (s) => s.location ?? '');
     case 'stock':
       return stockLines(m, (s) => (s.stockGrams != null ? `${s.stockGrams} g` : (s.stockNote ?? '')));
+    case 'pricePerKg':
+      return stockLines(m, (s) => (s.pricePerKg != null ? String(s.pricePerKg).replace('.', ',') : ''));
+    case 'batchNumber':
+      return stockLines(m, (s) => s.batchNumber ?? '');
     default:
       return (m[key as keyof ExportMaterial] as string | null) ?? '';
   }

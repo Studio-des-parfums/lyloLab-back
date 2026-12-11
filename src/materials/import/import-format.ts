@@ -15,9 +15,10 @@ export type ImportFieldKey =
   | 'ifraLimit'
   | 'allergens'
   | 'supplier'
-  | 'producer'
   | 'location'
   | 'stock'
+  | 'pricePerKg'
+  | 'batchNumber'
   | 'adjacentNote'
   | 'regulation'
   | 'freeNote'
@@ -65,7 +66,6 @@ export const IMPORT_FIELDS: ImportField[] = [
     hint: 'séparés par des virgules, ex. Linalool, Limonene',
   },
   { key: 'supplier', label: 'Fournisseur', aliases: ['Fournisseur', 'Supplier', 'Distributeur'] },
-  { key: 'producer', label: 'Producteur', aliases: ['Producteur', 'Fabricant', 'Producer', 'Manufacturer'] },
   { key: 'location', label: 'Emplacement', aliases: ['Emplacement', 'Rangement', 'Localisation', 'Location'] },
   {
     key: 'stock',
@@ -73,6 +73,13 @@ export const IMPORT_FIELDS: ImportField[] = [
     aliases: ['Stock', 'Stock (g)', 'Stock g', 'Quantité', 'Quantité (g)', 'Qté'],
     hint: 'en grammes (« 250 ») ou avec unité (« 1,5 kg »)',
   },
+  {
+    key: 'pricePerKg',
+    label: 'Prix/kg',
+    aliases: ['Prix (€/kg)', 'Prix', 'Prix €/kg', 'Prix/kg', 'Prix au kg', 'Price', 'Price/kg', 'Tarif'],
+    hint: 'en € par kg, un par stock',
+  },
+  { key: 'batchNumber', label: 'N° de lot', aliases: ['N° de lot', 'Numéro de lot', 'No de lot', 'Lot', 'Batch', 'Batch number', 'Lot number'] },
   { key: 'adjacentNote', label: 'Note adjacente', aliases: ['Note adjacente', 'Notes adjacentes'] },
   { key: 'regulation', label: 'Règlementation', aliases: ['Règlementation', 'Réglementation', 'Regulation'] },
   { key: 'freeNote', label: 'Note libre', aliases: ['Note libre', 'Commentaire', 'Commentaires', 'Remarque', 'Remarques'] },
@@ -149,13 +156,15 @@ export function targetFromCode(code: string, customColumns: CustomColumn[]): Col
 /** Built-in aliases first, then the team's free columns by their name. */
 export function columnTarget(header: string, customColumns: CustomColumn[] = []): ColumnTarget | null {
   const normalized = normalizeHeader(header);
+  // A team column named exactly like the header wins over a built-in alias (ex. their own « Prix »).
+  const custom = customColumns.find((c) => normalizeHeader(c.label) === normalized);
+  if (custom) return { kind: 'custom', id: custom.id, label: custom.label };
   const key = FIELD_BY_ALIAS.get(normalized);
   if (key) return { kind: 'field', key };
   const facet = FACET_BY_HEADER.get(normalized);
   if (facet) return { kind: 'facet', facet };
   if (FACETS_HEADERS.has(normalized)) return { kind: 'facets' };
-  const custom = customColumns.find((c) => normalizeHeader(c.label) === normalized);
-  return custom ? { kind: 'custom', id: custom.id, label: custom.label } : null;
+  return null;
 }
 
 /** What GET /materials/import/format returns: the guide shown before choosing a file. */
