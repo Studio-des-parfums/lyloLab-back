@@ -131,7 +131,7 @@ export class FormulasService {
     const formula = await this.prisma.formula.findFirst({
       where: { id, AND: [visibleFormulaWhere(user)] },
       include: {
-        lines: { include: { material: true } },
+        lines: { include: { material: true }, orderBy: { id: 'asc' } },
         project: { include: { client: true } },
         ...AUTHOR_SELECT,
         ...SHARING_INCLUDE,
@@ -284,7 +284,7 @@ export class FormulasService {
           },
         },
         include: {
-          lines: { include: { material: true } },
+          lines: { include: { material: true }, orderBy: { id: 'asc' } },
           project: { include: { client: true } },
           ...AUTHOR_SELECT,
         },
@@ -335,7 +335,7 @@ export class FormulasService {
         },
       },
       include: {
-        lines: { include: { material: true } },
+        lines: { include: { material: true }, orderBy: { id: 'asc' } },
         project: { include: { client: true } },
         ...AUTHOR_SELECT,
       },
