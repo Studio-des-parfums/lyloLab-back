@@ -5,7 +5,7 @@ const byId = (components: { materialId: string; fraction: number }[]) =>
   Object.fromEntries(components.map((c) => [c.materialId, Math.round(c.fraction * 1e6) / 1e6]));
 
 describe('explodeAccords', () => {
-  it('normalises quantities and applies the concentration', () => {
+  it('normalises quantities', () => {
     const result = explodeAccords(
       new Map([
         [
@@ -17,7 +17,7 @@ describe('explodeAccords', () => {
         ],
       ]),
     );
-    expect(byId(result.get('A')!)).toEqual({ x: 0.025, y: 0.75 });
+    expect(byId(result.get('A')!)).toEqual({ x: 0.25, y: 0.75 });
   });
 
   it('passes nested accords down and sums the same material', () => {

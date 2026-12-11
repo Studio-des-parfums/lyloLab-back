@@ -2,8 +2,6 @@
 export interface AccordLine {
   materialId: string;
   quantity: number;
-  /** Concentration (%) of the material as used; null = pure. */
-  concentration: number | null;
 }
 
 export interface AccordComponent {
@@ -15,7 +13,7 @@ export interface AccordComponent {
 /**
  * Explodes accords (materials made from a formula) into the pure materials
  * they contain, nested accords included. A material's share in an accord is
- * its quantity over the formula total, times its concentration; a nested
+ * its quantity over the formula total; a nested
  * accord passes its own composition down, scaled by its share. An accord
  * reached again through its own ingredients (cycle) is counted as a plain
  * material, so the recursion always ends.
@@ -36,7 +34,9 @@ export function explodeAccords(
     if (total > 0) {
       for (const line of lines) {
         if (line.quantity <= 0) continue;
-        const share = (line.quantity / total) * ((line.concentration ?? 100) / 100);
+        // The Conc % column defaults to 10 for every line and is not applied to
+        // IFRA checks of plain lines either: shares are by quantity only.
+        const share = line.quantity / total;
         if (accords.has(line.materialId) && !path.has(line.materialId)) {
           const nested = explode(line.materialId, new Set([...path, line.materialId]));
           for (const component of nested) add(component.materialId, component.fraction * share);
