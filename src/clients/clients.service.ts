@@ -43,4 +43,22 @@ export class ClientsService {
     await this.findOne(teamId, id);
     return this.prisma.client.update({ where: { id }, data: dto });
   }
+
+  /**
+   * Supprime le client et ses projets (admin seulement). Les formules sont gardées, détachées
+   * de leurs projets (clé étrangère en SET NULL) ; les demandes de formulation perdent le lien.
+   */
+  async remove(teamId: string, id: string) {
+    await this.findOne(teamId, id);
+    await this.prisma.$transaction(async (tx) => {
+      const projects = await tx.project.findMany({ where: { clientId: id, teamId }, select: { id: true } });
+      const projectIds = projects.map((p) => p.id);
+      await tx.formulationRequest.updateMany({
+        where: { teamId, OR: [{ clientId: id }, { projectId: { in: projectIds } }] },
+        data: { clientId: null, projectId: null },
+      });
+      await tx.client.delete({ where: { id } });
+    });
+    return { id };
+  }
 }
