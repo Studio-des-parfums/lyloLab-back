@@ -14,6 +14,11 @@ export const MATERIAL_NATURES = ['natural', 'organic', 'nature_identical', 'synt
 export type MaterialNature = (typeof MATERIAL_NATURES)[number];
 
 export class UpdateMaterialDto {
+  /** Values of the team's custom columns, by column id; null or "" clears one. */
+  @IsOptional()
+  @IsObject()
+  customFields?: Record<string, string | null>;
+
   @IsOptional()
   @IsString()
   @MinLength(1)

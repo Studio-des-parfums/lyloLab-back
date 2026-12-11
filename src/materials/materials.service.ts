@@ -1,10 +1,12 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { buildMaterialsWorkbook } from './import/materials-export.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmbeddingsService } from '../embeddings/embeddings.service.js';
 import { RegulationsService } from '../regulations/regulations.service.js';
@@ -101,6 +103,7 @@ export class MaterialsService {
 
   async update(teamId: string, id: string, dto: UpdateMaterialDto) {
     await this.ensureMaterial(teamId, id);
+    const customFields = dto.customFields !== undefined ? await this.mergeCustomFields(teamId, id, dto.customFields) : undefined;
 
     try {
       const updated = await this.prisma.material.update({
@@ -159,6 +162,7 @@ export class MaterialsService {
             ? { physicochemicalState: cleanText(dto.physicochemicalState) ?? null }
             : {}),
           ...(dto.waterBase !== undefined ? { waterBase: dto.waterBase } : {}),
+          ...(customFields !== undefined ? { customFields } : {}),
           ...(dto.originCountries !== undefined
             ? {
                 originCountries:
@@ -195,6 +199,32 @@ export class MaterialsService {
       }
       throw err;
     }
+  }
+
+  async exportWorkbook(teamId: string, ids: string[], columns: string[]): Promise<Buffer> {
+    const materials = await this.prisma.material.findMany({
+      where: { teamId, ...(ids.length > 0 ? { id: { in: ids } } : {}) },
+      include: { stocks: { orderBy: { id: 'asc' } } },
+      orderBy: { name: 'asc' },
+    });
+    const custom = await this.prisma.materialColumn.findMany({ where: { teamId, kind: 'custom' }, select: { id: true, label: true } });
+    return buildMaterialsWorkbook(materials, columns, new Map(custom.map((c) => [c.id, c.label])));
+  }
+
+  /** Values of custom columns: only the team's custom columns; an empty value removes it. */
+  private async mergeCustomFields(teamId: string, id: string, values: Record<string, string | null>) {
+    const columns = await this.prisma.materialColumn.findMany({ where: { teamId, kind: 'custom' }, select: { id: true } });
+    const known = new Set(columns.map((c) => c.id));
+    const unknown = Object.keys(values).filter((key) => !known.has(key));
+    if (unknown.length > 0) throw new BadRequestException('Colonne inconnue pour cette équipe.');
+    const current = await this.prisma.material.findUniqueOrThrow({ where: { id }, select: { customFields: true } });
+    const merged: Record<string, string> = { ...((current.customFields as Record<string, string> | null) ?? {}) };
+    for (const [key, value] of Object.entries(values)) {
+      const text = typeof value === 'string' ? value.trim() : '';
+      if (text) merged[key] = text.slice(0, 2000);
+      else delete merged[key];
+    }
+    return merged;
   }
 
   async createStock(teamId: string, materialId: string, dto: CreateMaterialStockDto) {

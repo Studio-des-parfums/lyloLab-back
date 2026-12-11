@@ -1,0 +1,125 @@
+import ExcelJS from 'exceljs';
+import { IMPORT_FIELDS, type ImportFieldKey } from './import-format.js';
+
+/** A column of the export: "field:<key>", "facets" or "custom:<column id>". "Nom" is always first. */
+export type ExportColumn = string;
+
+export interface ExportMaterial {
+  name: string;
+  casNumber: string | null;
+  family: string | null;
+  nature: string | null;
+  sensation: string | null;
+  subjectivePower: number | null;
+  ifraCat4: string | null;
+  allergens: string | null;
+  regulatory: unknown;
+  adjacentNote: string | null;
+  regulation: string | null;
+  freeNote: string | null;
+  visualAspect: string | null;
+  flashPoint: string | null;
+  physicochemicalState: string | null;
+  waterBase: boolean | null;
+  descriptors: unknown;
+  customFields: unknown;
+  stocks: { supplier: string | null; producer: string | null; location: string | null; stockGrams: number | null; stockNote: string | null }[];
+}
+
+const NATURE_LABELS: Record<string, string> = {
+  natural: 'Naturelle',
+  organic: 'Bio',
+  nature_identical: 'Naturidentique',
+  synthetic: 'Synthétique',
+};
+
+const FIELD_LABEL = new Map(IMPORT_FIELDS.map((f) => [f.key, f.label]));
+
+/** Several stocks: one line per stock inside the cell, in the same order in every stock column. */
+const stockLines = (m: ExportMaterial, pick: (s: ExportMaterial['stocks'][number]) => string) =>
+  m.stocks.length === 0 ? '' : m.stocks.map(pick).join('\n');
+
+function fieldValue(m: ExportMaterial, key: ImportFieldKey): string | number {
+  const regulatory = (m.regulatory ?? {}) as { ifraLimit?: unknown; allergens?: unknown };
+  switch (key) {
+    case 'name':
+      return m.name;
+    case 'nature':
+      return m.nature ? (NATURE_LABELS[m.nature] ?? m.nature) : '';
+    case 'subjectivePower':
+      return m.subjectivePower ?? '';
+    case 'ifraLimit':
+      return (typeof regulatory.ifraLimit === 'string' ? regulatory.ifraLimit : null) ?? m.ifraCat4 ?? '';
+    case 'allergens':
+      return Array.isArray(regulatory.allergens) ? regulatory.allergens.join(', ') : (m.allergens ?? '');
+    case 'waterBase':
+      return m.waterBase == null ? '' : m.waterBase ? 'Oui' : 'Non';
+    case 'supplier':
+      return stockLines(m, (s) => s.supplier ?? '');
+    case 'producer':
+      return stockLines(m, (s) => s.producer ?? '');
+    case 'location':
+      return stockLines(m, (s) => s.location ?? '');
+    case 'stock':
+      return stockLines(m, (s) => (s.stockGrams != null ? `${s.stockGrams} g` : (s.stockNote ?? '')));
+    default:
+      return (m[key as keyof ExportMaterial] as string | null) ?? '';
+  }
+}
+
+/** "Floral : 7", one facet per line, strongest first; zeros left out. */
+export function facetsText(descriptors: unknown): string {
+  return Object.entries((descriptors ?? {}) as Record<string, number>)
+    .filter(([, v]) => typeof v === 'number' && v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([facet, v]) => `${facet} : ${v}`)
+    .join('\n');
+}
+
+/**
+ * Excel file, one row per material, one column per chosen information. Readable by
+ * the import: same headers, facets and stocks one per line inside their cell.
+ */
+export async function buildMaterialsWorkbook(
+  materials: ExportMaterial[],
+  columns: ExportColumn[],
+  customLabels: Map<string, string>,
+): Promise<Buffer> {
+  const resolved = columns
+    .map((code) => {
+      if (code === 'facets') return { header: 'Facettes', width: 22, value: (m: ExportMaterial) => facetsText(m.descriptors) };
+      const [kind, ...rest] = code.split(':');
+      const id = rest.join(':');
+      if (kind === 'field' && id !== 'name' && FIELD_LABEL.has(id as ImportFieldKey)) {
+        const key = id as ImportFieldKey;
+        const long = ['sensation', 'adjacentNote', 'regulation', 'freeNote'].includes(key);
+        return { header: FIELD_LABEL.get(key)!, width: long ? 45 : 18, value: (m: ExportMaterial) => fieldValue(m, key) };
+      }
+      if (kind === 'custom' && customLabels.has(id)) {
+        return {
+          header: customLabels.get(id)!,
+          width: 18,
+          value: (m: ExportMaterial) => ((m.customFields ?? {}) as Record<string, string>)[id] ?? '',
+        };
+      }
+      return null;
+    })
+    .filter((c): c is NonNullable<typeof c> => c !== null);
+  const all = [{ header: 'Nom', width: 32, value: (m: ExportMaterial) => m.name }, ...resolved];
+
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Matières premières', { views: [{ state: 'frozen', ySplit: 1, xSplit: 1 }] });
+  sheet.columns = all.map((c) => ({ header: c.header, width: c.width }));
+  for (const m of materials) sheet.addRow(all.map((c) => c.value(m)));
+
+  const header = sheet.getRow(1);
+  header.font = { bold: true };
+  header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF0F6' } };
+  header.alignment = { vertical: 'middle' };
+  sheet.eachRow((row, index) => {
+    if (index > 1) row.alignment = { vertical: 'top', wrapText: true };
+  });
+  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: all.length } };
+
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
