@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { readTables } from './file-readers.js';
-import { extractMaterials } from './materials-import.service.js';
+import { diffMaterial, extractMaterials } from './materials-import.service.js';
 import { IMPORT_FIELDS, columnTarget } from './import-format.js';
 import { FACETS } from '../../ai/formula-changes.js';
 
@@ -89,5 +89,81 @@ describe('material import', () => {
   it('rejects unsupported formats with a helpful message', async () => {
     await expect(extract('vieux.xls', 'x')).rejects.toThrow('.xlsx');
     await expect(extract('notes.pdf', 'x')).rejects.toThrow('Formats acceptés');
+  });
+
+  it("fills the team's free columns, by their name or by the chosen mapping", async () => {
+    const csv = 'Nom;Prix;Tarif fournisseur;Divers\nLinalol;12 €/kg;10;x\n';
+    const customColumns = [
+      { id: 'col-prix', label: 'Prix', description: 'Prix au kilo' },
+      { id: 'col-tarif', label: 'Tarif', description: null },
+    ];
+    const byName = extractMaterials(await readTables('m.csv', Buffer.from(csv)), { customColumns });
+    expect(byName.materials[0].custom).toEqual({ 'col-prix': '12 €/kg' });
+    expect(byName.sheets[0].columns.find((c) => c.header === 'Prix')).toMatchObject({ target: 'custom:col-prix', label: 'Prix' });
+    expect(byName.sheets[0].columns.find((c) => c.header === 'Tarif fournisseur')).toMatchObject({ target: 'ignore', samples: ['10'] });
+
+    const mapped = extractMaterials(await readTables('m.csv', Buffer.from(csv)), {
+      customColumns,
+      mapping: { 'tarif fournisseur': 'custom:col-tarif', prix: 'ignore', divers: 'custom:unknown' },
+      suggested: new Set(['tarif fournisseur']),
+    });
+    expect(mapped.materials[0].custom).toEqual({ 'col-tarif': '10' });
+    expect(mapped.sheets[0].columns.find((c) => c.header === 'Tarif fournisseur')?.suggestedBy).toBe('ai');
+    expect(mapped.sheets[0].columns.find((c) => c.header === 'Divers')?.target).toBe('ignore');
+  });
+
+  it('reads back its own export: facets and stocks one per line in a cell', async () => {
+    const { buildMaterialsWorkbook } = await import('./materials-export.js');
+    const buffer = await buildMaterialsWorkbook(
+      [
+        {
+          name: 'Linalol', casNumber: '78-70-6', family: null, nature: 'synthetic', sensation: null, subjectivePower: null,
+          ifraCat4: null, allergens: null, regulatory: null, adjacentNote: null, regulation: null, freeNote: null,
+          visualAspect: null, flashPoint: null, physicochemicalState: null, waterBase: null,
+          descriptors: { Floral: 7, Boisé: 2, Vert: 0 }, customFields: { 'col-prix': '12 €' },
+          stocks: [
+            { supplier: 'MPE', producer: null, location: 'A1', stockGrams: 250, stockNote: null },
+            { supplier: 'Bulkaroma', producer: 'Givaudan', location: 'B2', stockGrams: null, stockNote: 'Vide' },
+          ],
+        },
+      ],
+      ['field:casNumber', 'field:nature', 'facets', 'field:supplier', 'field:producer', 'field:location', 'field:stock', 'custom:col-prix'],
+      new Map([['col-prix', 'Prix']]),
+    );
+    const { materials } = extractMaterials(await readTables('export.xlsx', buffer), {
+      customColumns: [{ id: 'col-prix', label: 'Prix', description: null }],
+    });
+    expect(materials[0]).toMatchObject({
+      name: 'Linalol',
+      nature: 'synthetic',
+      descriptors: { Floral: 7, Boisé: 2 },
+      custom: { 'col-prix': '12 €' },
+      stocks: [
+        { supplier: 'MPE', producer: null, location: 'A1', stockGrams: 250, stockNote: null },
+        { supplier: 'Bulkaroma', producer: 'Givaudan', location: 'B2', stockGrams: null, stockNote: 'Vide' },
+      ],
+    });
+  });
+
+  it('lists only what differs between the file and the material we have', async () => {
+    const csv = 'Nom;N° CAS;Nature;Prix;Fournisseur;Stock\nLinalol;78-70-6;Synthétique;12 €;MPE;300\n';
+    const { materials } = extractMaterials(await readTables('m.csv', Buffer.from(csv)), {
+      customColumns: [{ id: 'col-prix', label: 'Prix', description: null }],
+    });
+    const changes = diffMaterial(
+      materials[0],
+      {
+        id: 'm1', name: 'Linalol', casNumber: '78-70-6', family: null, sensation: null, nature: 'synthetic',
+        subjectivePower: null, ifraCat4: null, allergens: null, adjacentNote: null, regulation: null, freeNote: null,
+        visualAspect: null, flashPoint: null, physicochemicalState: null, waterBase: null, regulatory: null,
+        descriptors: {}, customFields: {},
+        stocks: [{ supplier: 'MPE', producer: null, location: null, stockGrams: 250, stockNote: null }],
+      },
+      new Map([['col-prix', 'Prix']]),
+    );
+    expect(changes).toEqual([
+      { materialId: 'm1', name: 'Linalol', field: 'stocks', label: 'Stock', current: 'MPE · 250 g', incoming: 'MPE · 300 g' },
+      { materialId: 'm1', name: 'Linalol', field: 'custom:col-prix', label: 'Prix', current: null, incoming: '12 €' },
+    ]);
   });
 });

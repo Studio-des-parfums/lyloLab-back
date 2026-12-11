@@ -19,9 +19,10 @@ import { EmbeddingsModule } from './embeddings/embeddings.module.js';
 import { ApiKeysModule } from './api-keys/api-keys.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { FormulationRequestsModule } from './formulation-requests/formulation-requests.module.js';
+import { MaterialColumnsModule } from './material-columns/material-columns.module.js';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), MailModule, PrismaModule, EmbeddingsModule, MaterialsModule, FormulasModule, ClientsModule, ProjectsModule, AiModule, DashboardModule, AuthModule, TeamsModule, RegulationsModule, StabilityModule, LibraryModule, ApiKeysModule, FormulationRequestsModule, NotificationsModule],
+  imports: [ScheduleModule.forRoot(), MailModule, PrismaModule, EmbeddingsModule, MaterialsModule, FormulasModule, ClientsModule, ProjectsModule, AiModule, DashboardModule, AuthModule, TeamsModule, RegulationsModule, StabilityModule, LibraryModule, ApiKeysModule, FormulationRequestsModule, NotificationsModule, MaterialColumnsModule],
   controllers: [AppController],
   providers: [AppService],
 })

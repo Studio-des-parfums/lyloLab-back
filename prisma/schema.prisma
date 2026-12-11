@@ -28,6 +28,7 @@ model Team {
   apiKeys             ApiKey[]
   formulationRequests FormulationRequest[]
   embeddings          Embedding[]
+  materialColumns     MaterialColumn[]
 
   @@map("teams")
 }
@@ -120,6 +121,9 @@ model Material {
   flashPoint           String?  @map("flash_point")
   physicochemicalState String?  @map("physicochemical_state")
   waterBase            Boolean? @map("water_base")
+
+  // Values of the team's custom table columns, by column id (MaterialColumn).
+  customFields Json @default("{}") @map("custom_fields")
 
   sourceFormulaId String?  @unique @map("source_formula_id")
   sourceFormula   Formula? @relation("FormulaAsMaterial", fields: [sourceFormulaId], references: [id], onDelete: SetNull)
@@ -903,4 +907,23 @@ model FormulaHidden {
   @@id([rootFormulaId, userId])
   @@index([userId])
   @@map("formula_hidden")
+}
+
+/// A column of the raw-materials table, chosen by the team ("Nom" is implicit).
+model MaterialColumn {
+  id        String   @id @default(uuid())
+  teamId    String   @map("team_id")
+  label     String
+  /// What the column holds; guides the AI that maps imported files onto the columns.
+  description String?
+  /// "field": an existing material field (`field` = its key); "custom": free values in Material.customFields.
+  kind      String
+  field     String?
+  position  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+  @@map("material_columns")
 }

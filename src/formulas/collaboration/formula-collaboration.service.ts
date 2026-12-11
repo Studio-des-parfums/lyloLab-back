@@ -71,8 +71,11 @@ export class FormulaCollaborationService {
   async markFinal(user: AuthUser, id: string) {
     const { rootId } = await this.lineageOf(user, id, 'edit');
     // Un brouillon désigné final est signé au passage : mêmes règles que la signature.
-    const version = await this.prisma.formula.findFirstOrThrow({ where: { id, teamId: user.teamId }, select: { status: true, ownerId: true } });
+    const version = await this.prisma.formula.findFirstOrThrow({ where: { id, teamId: user.teamId }, select: { status: true, ownerId: true, ifraCategory: true } });
     const signs = version.status !== 'completed';
+    if (signs && !version.ifraCategory) {
+      throw new BadRequestException('Choisissez la catégorie IFRA du produit avant de signer la formule.');
+    }
     if (signs && version.ownerId && version.ownerId !== user.id && user.role !== 'admin') {
       throw new ForbiddenException('Seul le propriétaire de la formule ou un administrateur peut la signer.');
     }
@@ -145,6 +148,7 @@ export class FormulaCollaborationService {
         totalVolumeMl: true,
         createdAt: true,
         createdByName: true,
+        signedByName: true,
         createdBy: { select: { id: true, name: true } },
         project: { select: { id: true, name: true, client: { select: { id: true, company: true, contactFirstName: true, contactLastName: true } } } },
         _count: { select: { notes: true, lines: true } },

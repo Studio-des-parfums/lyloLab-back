@@ -104,14 +104,58 @@ const FIELD_BY_ALIAS = new Map<string, ImportFieldKey>(
 );
 const FACET_BY_HEADER = new Map<string, string>(FACETS.map((facet) => [normalizeHeader(facet), facet]));
 
-export type ColumnTarget = { kind: 'field'; key: ImportFieldKey } | { kind: 'facet'; facet: string };
+const FACETS_HEADERS = new Set(['facettes', 'facettes olfactives', 'descripteurs', 'facets']);
 
-export function columnTarget(header: string): ColumnTarget | null {
+export type ColumnTarget =
+  | { kind: 'field'; key: ImportFieldKey }
+  | { kind: 'facet'; facet: string }
+  /** Every facet in one cell, one per line: "Floral : 7". */
+  | { kind: 'facets' }
+  | { kind: 'custom'; id: string; label: string };
+
+/** A free column of the team (MaterialColumn kind "custom"). */
+export interface CustomColumn {
+  id: string;
+  label: string;
+  description: string | null;
+}
+
+/**
+ * Where a file column goes, as a string the preview and the apply step exchange:
+ * "field:casNumber", "facet:Floral", "custom:<column id>" or "ignore".
+ */
+export function targetCode(target: ColumnTarget | null): string {
+  if (!target) return 'ignore';
+  if (target.kind === 'field') return `field:${target.key}`;
+  if (target.kind === 'facet') return `facet:${target.facet}`;
+  if (target.kind === 'facets') return 'facets';
+  return `custom:${target.id}`;
+}
+
+export function targetFromCode(code: string, customColumns: CustomColumn[]): ColumnTarget | null | undefined {
+  if (code === 'ignore') return null;
+  if (code === 'facets') return { kind: 'facets' };
+  const [kind, ...rest] = code.split(':');
+  const value = rest.join(':');
+  if (kind === 'field' && IMPORT_FIELDS.some((f) => f.key === value)) return { kind: 'field', key: value as ImportFieldKey };
+  if (kind === 'facet' && (FACETS as readonly string[]).includes(value)) return { kind: 'facet', facet: value };
+  if (kind === 'custom') {
+    const column = customColumns.find((c) => c.id === value);
+    if (column) return { kind: 'custom', id: column.id, label: column.label };
+  }
+  return undefined;
+}
+
+/** Built-in aliases first, then the team's free columns by their name. */
+export function columnTarget(header: string, customColumns: CustomColumn[] = []): ColumnTarget | null {
   const normalized = normalizeHeader(header);
   const key = FIELD_BY_ALIAS.get(normalized);
   if (key) return { kind: 'field', key };
   const facet = FACET_BY_HEADER.get(normalized);
-  return facet ? { kind: 'facet', facet } : null;
+  if (facet) return { kind: 'facet', facet };
+  if (FACETS_HEADERS.has(normalized)) return { kind: 'facets' };
+  const custom = customColumns.find((c) => normalizeHeader(c.label) === normalized);
+  return custom ? { kind: 'custom', id: custom.id, label: custom.label } : null;
 }
 
 /** What GET /materials/import/format returns: the guide shown before choosing a file. */

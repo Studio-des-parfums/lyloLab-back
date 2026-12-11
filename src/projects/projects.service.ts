@@ -91,4 +91,14 @@ export class ProjectsService {
       throw err;
     }
   }
+
+  /** Supprime le projet (admin seulement). Ses formules sont gardées, détachées du projet. */
+  async remove(teamId: string, id: string) {
+    await this.findOne(teamId, id);
+    await this.prisma.$transaction([
+      this.prisma.formulationRequest.updateMany({ where: { teamId, projectId: id }, data: { projectId: null } }),
+      this.prisma.project.delete({ where: { id } }),
+    ]);
+    return { id };
+  }
 }

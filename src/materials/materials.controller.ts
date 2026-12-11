@@ -9,14 +9,16 @@ import {
   Patch,
   Post,
   Query,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { CurrentUser, type AuthUser } from '../auth/auth-user.js';
 import { MaterialsService } from './materials.service.js';
 import { EmbeddingsService } from '../embeddings/embeddings.service.js';
-import { MaterialsImportService } from './import/materials-import.service.js';
+import { MaterialsImportService, type ImportAcceptance } from './import/materials-import.service.js';
 import { MAX_IMPORT_BYTES, importFormat } from './import/import-format.js';
 
 interface UploadedImportFile {
@@ -50,11 +52,67 @@ export class MaterialsController {
     @CurrentUser() user: AuthUser,
     @UploadedFile() file: UploadedImportFile | undefined,
     @Query('apply') apply?: string,
+    @Body('mapping') mappingJson?: string,
+    @Body('accept') acceptJson?: string,
+    @Body('aliases') aliasesJson?: string,
   ) {
     if (!file) throw new BadRequestException('Aucun fichier reçu.');
+    let mapping: Record<string, string> = {};
+    if (mappingJson) {
+      try {
+        const parsed: unknown = JSON.parse(mappingJson);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          mapping = Object.fromEntries(
+            Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'),
+          );
+        }
+      } catch {
+        throw new BadRequestException('Correspondance des colonnes illisible.');
+      }
+    }
     // Multer reads the file name as latin1; browsers send it as UTF-8.
     const fileName = Buffer.from(file.originalname, 'latin1').toString('utf8');
-    return this.importService.import(user.teamId, fileName, file.buffer, apply === 'true');
+    let accept: ImportAcceptance | null = null;
+    if (apply === 'true') {
+      try {
+        const parsed = JSON.parse(acceptJson ?? '{}') as Partial<ImportAcceptance>;
+        accept = {
+          creates: Array.isArray(parsed.creates) ? parsed.creates.filter((n): n is string => typeof n === 'string') : [],
+          changes: Array.isArray(parsed.changes)
+            ? parsed.changes.filter((c): c is { materialId: string; field: string } => typeof c?.materialId === 'string' && typeof c?.field === 'string')
+            : [],
+        };
+      } catch {
+        throw new BadRequestException('Validation illisible.');
+      }
+    }
+    let aliases: Record<string, string> = {};
+    if (aliasesJson) {
+      try {
+        const parsed: unknown = JSON.parse(aliasesJson);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          aliases = Object.fromEntries(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'));
+        }
+      } catch {
+        throw new BadRequestException('Rapprochements illisibles.');
+      }
+    }
+    return this.importService.import(user.teamId, fileName, file.buffer, accept, mapping, aliases);
+  }
+
+  /** Excel export of the chosen materials (all when `ids` is empty), with the chosen columns. */
+  @Post('export')
+  async exportFile(
+    @CurrentUser() user: AuthUser,
+    @Body() body: { ids?: unknown; columns?: unknown },
+    @Res() res: Response,
+  ) {
+    const ids = Array.isArray(body?.ids) ? body.ids.filter((v): v is string => typeof v === 'string') : [];
+    const columns = Array.isArray(body?.columns) ? body.columns.filter((v): v is string => typeof v === 'string').slice(0, 200) : [];
+    const buffer = await this.materialsService.exportWorkbook(user.teamId, ids, columns);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="matieres-premieres.xlsx"');
+    res.send(buffer);
   }
 
   /** Crée des MP avec leur nom seul ; une MP du même nom déjà présente est réutilisée. */
