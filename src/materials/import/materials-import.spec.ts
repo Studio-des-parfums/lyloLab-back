@@ -52,8 +52,8 @@ describe('material import', () => {
     expect(coumarine.text.freeNote).toBe('Cristaux blancs');
     expect(coumarine.waterBase).toBe(true);
     expect(coumarine.stocks).toEqual([
-      { supplier: 'MPE; Paris', producer: null, location: 'A1', stockGrams: 100, stockNote: null },
-      { supplier: 'BLH', producer: null, location: 'B2', stockGrams: null, stockNote: '2*500g' },
+      { supplier: 'MPE; Paris', location: 'A1', stockGrams: 100, stockNote: null, pricePerKg: null, batchNumber: null },
+      { supplier: 'BLH', location: 'B2', stockGrams: null, stockNote: '2*500g', pricePerKg: null, batchNumber: null },
     ]);
     expect(coumarine.warnings.some((w) => w.includes('2 fois'))).toBe(true);
     expect(coumarine.warnings.some((w) => w.includes('Water base'))).toBe(true);
@@ -122,12 +122,12 @@ describe('material import', () => {
           visualAspect: null, flashPoint: null, physicochemicalState: null, waterBase: null,
           descriptors: { Floral: 7, Boisé: 2, Vert: 0 }, customFields: { 'col-prix': '12 €' },
           stocks: [
-            { supplier: 'MPE', producer: null, location: 'A1', stockGrams: 250, stockNote: null },
-            { supplier: 'Bulkaroma', producer: 'Givaudan', location: 'B2', stockGrams: null, stockNote: 'Vide' },
+            { supplier: 'MPE', location: 'A1', stockGrams: 250, stockNote: null, pricePerKg: 84.5, batchNumber: 'L2301' },
+            { supplier: 'Bulkaroma', location: 'B2', stockGrams: null, stockNote: 'Vide', pricePerKg: null, batchNumber: null },
           ],
         },
       ],
-      ['field:casNumber', 'field:nature', 'facets', 'field:supplier', 'field:producer', 'field:location', 'field:stock', 'custom:col-prix'],
+      ['field:casNumber', 'field:nature', 'facets', 'field:supplier', 'field:location', 'field:stock', 'field:pricePerKg', 'field:batchNumber', 'custom:col-prix'],
       new Map([['col-prix', 'Prix']]),
     );
     const { materials } = extractMaterials(await readTables('export.xlsx', buffer), {
@@ -139,10 +139,18 @@ describe('material import', () => {
       descriptors: { Floral: 7, Boisé: 2 },
       custom: { 'col-prix': '12 €' },
       stocks: [
-        { supplier: 'MPE', producer: null, location: 'A1', stockGrams: 250, stockNote: null },
-        { supplier: 'Bulkaroma', producer: 'Givaudan', location: 'B2', stockGrams: null, stockNote: 'Vide' },
+        { supplier: 'MPE', location: 'A1', stockGrams: 250, stockNote: null, pricePerKg: 84.5, batchNumber: 'L2301' },
+        { supplier: 'Bulkaroma', location: 'B2', stockGrams: null, stockNote: 'Vide', pricePerKg: null, batchNumber: null },
       ],
     });
+  });
+
+  it('reads stock price (€/kg) and batch number, one per stock', async () => {
+    const csv = 'Nom;Fournisseur;Prix (€/kg);N° de lot\nLinalol;MPE;"12,50 €/kg";L-01\n';
+    const { materials } = extractMaterials(await readTables('m.csv', Buffer.from(csv)), {});
+    expect(materials[0].stocks).toEqual([
+      { supplier: 'MPE', location: null, stockGrams: null, stockNote: null, pricePerKg: 12.5, batchNumber: 'L-01' },
+    ]);
   });
 
   it('lists only what differs between the file and the material we have', async () => {
@@ -157,7 +165,7 @@ describe('material import', () => {
         subjectivePower: null, ifraCat4: null, allergens: null, adjacentNote: null, regulation: null, freeNote: null,
         visualAspect: null, flashPoint: null, physicochemicalState: null, waterBase: null, regulatory: null,
         descriptors: {}, customFields: {},
-        stocks: [{ supplier: 'MPE', producer: null, location: null, stockGrams: 250, stockNote: null }],
+        stocks: [{ supplier: 'MPE', location: null, stockGrams: 250, stockNote: null, pricePerKg: null, batchNumber: null }],
       },
       new Map([['col-prix', 'Prix']]),
     );

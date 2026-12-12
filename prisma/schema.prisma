@@ -60,6 +60,7 @@ model User {
   notifications         Notification[]
   dashboardLayout       DashboardLayout?
   pageLayouts           PageLayout[]
+  externalContacts      ExternalContact[]
 
   @@index([teamId])
   @@map("users")
@@ -152,9 +153,14 @@ model MaterialStock {
   location   String?
   stockGrams Float?  @map("stock_grams")
   stockNote  String? @map("stock_note")
+  /// Prix d'achat chez ce fournisseur, en € par kg.
+  pricePerKg  Float?  @map("price_per_kg")
+  /// Numéro de lot du fournisseur.
+  batchNumber String? @map("batch_number")
   source     String  @default("rangement")
 
   material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  formulaLines FormulaLine[]
 
   @@index([materialId])
   @@map("material_stocks")
@@ -283,6 +289,11 @@ model FormulaLine {
 
   formula  Formula  @relation(fields: [formulaId], references: [id], onDelete: Cascade)
   material Material @relation(fields: [materialId], references: [id])
+  /// Quantité pesée en grammes, saisie à la main ; base du coût.
+  grams    Float?
+  /// Lot choisi pour cette ligne (prix/kg utilisé) ; null si aucun.
+  stockId  Int?           @map("stock_id")
+  stock    MaterialStock? @relation(fields: [stockId], references: [id], onDelete: SetNull)
 
   @@map("formula_lines")
 }
@@ -926,4 +937,18 @@ model MaterialColumn {
 
   @@index([teamId])
   @@map("material_columns")
+}
+
+/// Répertoire personnel : destinataires externes à qui une personne envoie des fiches de formule.
+model ExternalContact {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  email     String
+  name      String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, email])
+  @@map("external_contacts")
 }

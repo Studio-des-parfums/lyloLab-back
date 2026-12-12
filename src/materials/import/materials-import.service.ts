@@ -33,7 +33,7 @@ const HEADER_SEARCH_ROWS = 15;
 
 type TextField = Exclude<
   ImportFieldKey,
-  'name' | 'nature' | 'subjectivePower' | 'ifraLimit' | 'allergens' | 'supplier' | 'producer' | 'location' | 'stock' | 'waterBase'
+  'name' | 'nature' | 'subjectivePower' | 'ifraLimit' | 'allergens' | 'supplier' | 'location' | 'stock' | 'pricePerKg' | 'batchNumber' | 'waterBase'
 >;
 const TEXT_FIELDS: TextField[] = [
   'casNumber',
@@ -49,10 +49,11 @@ const TEXT_FIELDS: TextField[] = [
 
 interface ImportedStock {
   supplier: string | null;
-  producer: string | null;
   location: string | null;
   stockGrams: number | null;
   stockNote: string | null;
+  pricePerKg: number | null;
+  batchNumber: string | null;
 }
 
 /** One material read from the file; only the fields present in the file are set. */
@@ -226,6 +227,15 @@ function parseYesNo(value: unknown, warnings: string[]): boolean | undefined {
   if (['non', 'no', 'n', '0', 'faux', 'false'].includes(text)) return false;
   warnings.push(`Water base « ${text} » non reconnu (attendu : Oui ou Non).`);
   return undefined;
+}
+
+/** « 12,5 », « 12,50 € », « 12.5 €/kg » → 12.5 ; négatif ou illisible → null. */
+function parsePrice(value: unknown): number | null {
+  if (typeof value === 'number') return value >= 0 ? value : null;
+  const text = cleanText(value)?.replace(/€|\/\s*kg|eur/gi, '').replace(/\s/g, '').replace(',', '.');
+  if (!text) return null;
+  const n = Number(text);
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 function parseStock(value: unknown): { stockGrams: number | null; stockNote: string | null } {
@@ -410,16 +420,18 @@ export function extractMaterials(tables: Table[], options: ExtractOptions = {}) 
         return typeof raw === 'string' && /\r?\n/.test(raw) ? raw.split(/\r?\n/) : [raw];
       };
       const suppliers = lines('supplier');
-      const producers = lines('producer');
       const locations = lines('location');
       const amounts = lines('stock');
-      const count = Math.max(suppliers.length, producers.length, locations.length, amounts.length);
+      const prices = lines('pricePerKg');
+      const batches = lines('batchNumber');
+      const count = Math.max(suppliers.length, locations.length, amounts.length, prices.length, batches.length);
       for (let k = 0; k < count; k++) {
         const stock: ImportedStock = {
           supplier: cleanText(suppliers[k]),
-          producer: cleanText(producers[k]),
           location: cleanText(locations[k]),
           ...parseStock(amounts[k]),
+          pricePerKg: parsePrice(prices[k]),
+          batchNumber: cleanText(batches[k]),
         };
         if (Object.values(stock).some((v) => v !== null)) material.stocks.push(stock);
       }
@@ -458,11 +470,13 @@ const NATURE_LABELS: Record<string, string> = {
   synthetic: 'Synthétique',
 };
 
-type StockLike = { supplier: string | null; producer: string | null; location: string | null; stockGrams: number | null; stockNote: string | null };
+type StockLike = { supplier: string | null; location: string | null; stockGrams: number | null; stockNote: string | null; pricePerKg: number | null; batchNumber: string | null };
 
 function stockText(s: StockLike): string {
   const amount = s.stockGrams != null ? `${Number(s.stockGrams.toFixed(3))} g` : s.stockNote;
-  return [s.supplier, s.producer && `(${s.producer})`, s.location, amount].filter(Boolean).join(' · ') || 'Stock sans détail';
+  const price = s.pricePerKg != null ? `${s.pricePerKg} €/kg` : null;
+  const batch = s.batchNumber ? `lot ${s.batchNumber}` : null;
+  return [s.supplier, batch, price, s.location, amount].filter(Boolean).join(' · ') || 'Stock sans détail';
 }
 
 const stocksText = (stocks: StockLike[]) => stocks.map(stockText).sort().join('\n');
@@ -625,7 +639,7 @@ export class MaterialsImportService {
         ifraCat4: true, allergens: true, adjacentNote: true, regulation: true, freeNote: true, visualAspect: true,
         flashPoint: true, physicochemicalState: true, waterBase: true, regulatory: true, descriptors: true,
         customFields: true,
-        stocks: { select: { supplier: true, producer: true, location: true, stockGrams: true, stockNote: true } },
+        stocks: { select: { supplier: true, location: true, stockGrams: true, stockNote: true, pricePerKg: true, batchNumber: true } },
       },
     });
     const existingByName = new Map(existing.map((m) => [nameKey(m.name), m]));

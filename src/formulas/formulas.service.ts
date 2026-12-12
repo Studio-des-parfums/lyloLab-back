@@ -178,6 +178,18 @@ export class FormulasService {
       });
       if (!project) throw new NotFoundException(`Project "${dto.projectId}" not found`);
     }
+    // Un lot choisi doit être un stock de la matière de sa ligne.
+    const withStock = dto.lines.filter((line) => line.stockId != null);
+    if (withStock.length > 0) {
+      const stocks = await this.prisma.materialStock.findMany({
+        where: { id: { in: withStock.map((l) => l.stockId as number) } },
+        select: { id: true, materialId: true },
+      });
+      const ok = new Set(stocks.map((st) => `${st.materialId}:${st.id}`));
+      if (withStock.some((l) => !ok.has(`${l.materialId}:${l.stockId}`))) {
+        throw new BadRequestException("Un lot choisi n'appartient pas à la matière de sa ligne.");
+      }
+    }
   }
 
   async create(user: AuthUser, dto: CreateFormulaDto) {
@@ -280,6 +292,8 @@ export class FormulasService {
               solution: line.solution ?? 0,
               replacesMaterialId: line.replacesMaterialId ?? null,
               replacesMaterialName: line.replacesMaterialName ?? null,
+              stockId: line.stockId ?? null,
+              grams: line.grams ?? null,
             })),
           },
         },
@@ -331,6 +345,8 @@ export class FormulasService {
             solution: line.solution ?? 0,
             replacesMaterialId: line.replacesMaterialId ?? null,
             replacesMaterialName: line.replacesMaterialName ?? null,
+            stockId: line.stockId ?? null,
+            grams: line.grams ?? null,
           })),
         },
       },

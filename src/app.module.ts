@@ -20,9 +20,10 @@ import { ApiKeysModule } from './api-keys/api-keys.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { FormulationRequestsModule } from './formulation-requests/formulation-requests.module.js';
 import { MaterialColumnsModule } from './material-columns/material-columns.module.js';
+import { ExternalContactsModule } from './external-contacts/external-contacts.module.js';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), MailModule, PrismaModule, EmbeddingsModule, MaterialsModule, FormulasModule, ClientsModule, ProjectsModule, AiModule, DashboardModule, AuthModule, TeamsModule, RegulationsModule, StabilityModule, LibraryModule, ApiKeysModule, FormulationRequestsModule, NotificationsModule, MaterialColumnsModule],
+  imports: [ScheduleModule.forRoot(), MailModule, PrismaModule, EmbeddingsModule, MaterialsModule, FormulasModule, ClientsModule, ProjectsModule, AiModule, DashboardModule, AuthModule, TeamsModule, RegulationsModule, StabilityModule, LibraryModule, ApiKeysModule, FormulationRequestsModule, NotificationsModule, MaterialColumnsModule, ExternalContactsModule],
   controllers: [AppController],
   providers: [AppService],
 })

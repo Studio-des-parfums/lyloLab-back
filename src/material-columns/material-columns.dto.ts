@@ -6,7 +6,6 @@ export const MATERIAL_COLUMN_FIELDS = [
   'cas',
   'family',
   'supplier',
-  'producer',
   'location',
   'stock',
   'ifra',
