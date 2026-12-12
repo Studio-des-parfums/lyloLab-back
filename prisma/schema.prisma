@@ -60,6 +60,7 @@ model User {
   notifications         Notification[]
   dashboardLayout       DashboardLayout?
   pageLayouts           PageLayout[]
+  externalContacts      ExternalContact[]
 
   @@index([teamId])
   @@map("users")
@@ -936,4 +937,18 @@ model MaterialColumn {
 
   @@index([teamId])
   @@map("material_columns")
+}
+
+/// Répertoire personnel : destinataires externes à qui une personne envoie des fiches de formule.
+model ExternalContact {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  email     String
+  name      String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, email])
+  @@map("external_contacts")
 }
