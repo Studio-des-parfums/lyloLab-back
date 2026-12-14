@@ -20,20 +20,7 @@ import { CreateFormulaDto } from './dto/create-formula.dto.js';
 import { UpdateFormulaStatusDto } from './dto/update-formula-status.dto.js';
 import { UpdateSharingDto } from './dto/update-sharing.dto.js';
 import type { FormulaScope } from './formula-access.js';
-
-/** Liste JSON de chaînes envoyée en multipart (identifiants, adresses). */
-function parseIdList(json: string | undefined): string[] {
-  let list: unknown;
-  try {
-    list = JSON.parse(json ?? '[]');
-  } catch {
-    throw new BadRequestException('Destinataires illisibles.');
-  }
-  if (!Array.isArray(list) || !list.every((u): u is string => typeof u === 'string')) {
-    throw new BadRequestException('Destinataires illisibles.');
-  }
-  return list;
-}
+import { parseStringList } from '../mail/share-file.js';
 
 const SCOPES: FormulaScope[] = ['mine', 'shared', 'team', 'all'];
 
@@ -57,7 +44,7 @@ export class FormulasController {
     @Body('message') message?: string,
   ) {
     if (!file) throw new BadRequestException('Aucun fichier reçu.');
-    return this.pdfMail.sendFile(user, parseIdList(formulaIdsJson), parseIdList(userIdsJson), parseIdList(emailsJson), file, message);
+    return this.pdfMail.sendFile(user, parseStringList(formulaIdsJson), parseStringList(userIdsJson), parseStringList(emailsJson), file, message);
   }
 
   @Post(':id/send-pdf')
@@ -71,7 +58,7 @@ export class FormulasController {
     @Body('message') message?: string,
   ) {
     if (!file) throw new BadRequestException('Aucun PDF reçu.');
-    return this.pdfMail.send(user, id, parseIdList(userIdsJson), parseIdList(emailsJson), file.buffer, message);
+    return this.pdfMail.send(user, id, parseStringList(userIdsJson), parseStringList(emailsJson), file.buffer, message);
   }
 
   @Get()
