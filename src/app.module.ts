@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
+import { SentryGlobalFilter, SentryModule } from '@sentry/nestjs/setup';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -23,8 +25,9 @@ import { MaterialColumnsModule } from './material-columns/material-columns.modul
 import { ExternalContactsModule } from './external-contacts/external-contacts.module.js';
 
 @Module({
-  imports: [ScheduleModule.forRoot(), MailModule, PrismaModule, EmbeddingsModule, MaterialsModule, FormulasModule, ClientsModule, ProjectsModule, AiModule, DashboardModule, AuthModule, TeamsModule, RegulationsModule, StabilityModule, LibraryModule, ApiKeysModule, FormulationRequestsModule, NotificationsModule, MaterialColumnsModule, ExternalContactsModule],
+  imports: [SentryModule.forRoot(), ScheduleModule.forRoot(), MailModule, PrismaModule, EmbeddingsModule, MaterialsModule, FormulasModule, ClientsModule, ProjectsModule, AiModule, DashboardModule, AuthModule, TeamsModule, RegulationsModule, StabilityModule, LibraryModule, ApiKeysModule, FormulationRequestsModule, NotificationsModule, MaterialColumnsModule, ExternalContactsModule],
   controllers: [AppController],
-  providers: [AppService],
+  // Capture dans Sentry toute exception non gérée par un filtre plus spécifique.
+  providers: [{ provide: APP_FILTER, useClass: SentryGlobalFilter }, AppService],
 })
 export class AppModule {}
