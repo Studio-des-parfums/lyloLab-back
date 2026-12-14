@@ -82,11 +82,17 @@ export function facetsText(descriptors: unknown): string {
  * Excel file, one row per material, one column per chosen information. Readable by
  * the import: same headers, facets and stocks one per line inside their cell.
  */
-export async function buildMaterialsWorkbook(
+/** Tableau d'export : « Nom » puis les colonnes choisies, une matière par ligne. */
+export interface MaterialsTable {
+  columns: { header: string; width: number }[];
+  rows: (string | number)[][];
+}
+
+export function buildMaterialsTable(
   materials: ExportMaterial[],
   columns: ExportColumn[],
   customLabels: Map<string, string>,
-): Promise<Buffer> {
+): MaterialsTable {
   const resolved = columns
     .map((code) => {
       if (code === 'facets') return { header: 'Facettes', width: 22, value: (m: ExportMaterial) => facetsText(m.descriptors) };
@@ -108,11 +114,17 @@ export async function buildMaterialsWorkbook(
     })
     .filter((c): c is NonNullable<typeof c> => c !== null);
   const all = [{ header: 'Nom', width: 32, value: (m: ExportMaterial) => m.name }, ...resolved];
+  return {
+    columns: all.map(({ header, width }) => ({ header, width })),
+    rows: materials.map((m) => all.map((c) => c.value(m))),
+  };
+}
 
+export async function buildMaterialsWorkbook(table: MaterialsTable): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Matières premières', { views: [{ state: 'frozen', ySplit: 1, xSplit: 1 }] });
-  sheet.columns = all.map((c) => ({ header: c.header, width: c.width }));
-  for (const m of materials) sheet.addRow(all.map((c) => c.value(m)));
+  sheet.columns = table.columns.map((c) => ({ header: c.header, width: c.width }));
+  for (const row of table.rows) sheet.addRow(row);
 
   const header = sheet.getRow(1);
   header.font = { bold: true };
@@ -121,7 +133,17 @@ export async function buildMaterialsWorkbook(
   sheet.eachRow((row, index) => {
     if (index > 1) row.alignment = { vertical: 'top', wrapText: true };
   });
-  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: all.length } };
+  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: table.columns.length } };
 
   return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+/** CSV : une matière par ligne ; « ; », virgule décimale et BOM pour Excel en français. */
+export function buildMaterialsCsv(table: MaterialsTable): Buffer {
+  const cell = (v: string | number) => {
+    const text = typeof v === 'number' ? String(v).replace('.', ',') : v;
+    return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const lines = [table.columns.map((c) => cell(c.header)), ...table.rows.map((r) => r.map(cell))].map((r) => r.join(';'));
+  return Buffer.from('\uFEFF' + lines.join('\r\n'), 'utf8');
 }

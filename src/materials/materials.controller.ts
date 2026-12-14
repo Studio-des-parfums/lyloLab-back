@@ -20,6 +20,9 @@ import { MaterialsService } from './materials.service.js';
 import { EmbeddingsService } from '../embeddings/embeddings.service.js';
 import { MaterialsImportService, type ImportAcceptance } from './import/materials-import.service.js';
 import { MAX_IMPORT_BYTES, importFormat } from './import/import-format.js';
+import { buildMaterialsCsv, buildMaterialsWorkbook } from './import/materials-export.js';
+import { MaterialsShareService } from './materials-share.service.js';
+import { MAX_SHARED_FILE_BYTES, parseStringList } from '../mail/share-file.js';
 
 interface UploadedImportFile {
   originalname: string;
@@ -37,6 +40,7 @@ export class MaterialsController {
   constructor(
     private readonly materialsService: MaterialsService,
     private readonly importService: MaterialsImportService,
+    private readonly share: MaterialsShareService,
     private readonly embeddings: EmbeddingsService,
   ) {}
 
@@ -100,19 +104,47 @@ export class MaterialsController {
     return this.importService.import(user.teamId, fileName, file.buffer, accept, mapping, aliases);
   }
 
-  /** Excel export of the chosen materials (all when `ids` is empty), with the chosen columns. */
+  /**
+   * Export of the chosen materials (all when `ids` is empty), with the chosen columns, one material per row.
+   * format : xlsx (default, re-importable), csv, or table (JSON, for the PDF made by the dashboard).
+   */
   @Post('export')
   async exportFile(
     @CurrentUser() user: AuthUser,
-    @Body() body: { ids?: unknown; columns?: unknown },
+    @Body() body: { ids?: unknown; columns?: unknown; format?: unknown },
     @Res() res: Response,
   ) {
     const ids = Array.isArray(body?.ids) ? body.ids.filter((v): v is string => typeof v === 'string') : [];
     const columns = Array.isArray(body?.columns) ? body.columns.filter((v): v is string => typeof v === 'string').slice(0, 200) : [];
-    const buffer = await this.materialsService.exportWorkbook(user.teamId, ids, columns);
+    const table = await this.materialsService.exportTable(user.teamId, ids, columns);
+    if (body?.format === 'table') {
+      res.json(table);
+      return;
+    }
+    if (body?.format === 'csv') {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="matieres-premieres.csv"');
+      res.send(buildMaterialsCsv(table));
+      return;
+    }
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="matieres-premieres.xlsx"');
-    res.send(buffer);
+    res.send(await buildMaterialsWorkbook(table));
+  }
+
+  /** Envoi par email d'un export (PDF, CSV ou Excel) généré par le dashboard. */
+  @Post('send-file')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_SHARED_FILE_BYTES } }))
+  sendFile(
+    @CurrentUser() user: AuthUser,
+    @UploadedFile() file: { buffer: Buffer; originalname: string } | undefined,
+    @Body('materialIds') materialIdsJson?: string,
+    @Body('userIds') userIdsJson?: string,
+    @Body('emails') emailsJson?: string,
+    @Body('message') message?: string,
+  ) {
+    if (!file) throw new BadRequestException('Aucun fichier reçu.');
+    return this.share.sendFile(user, parseStringList(materialIdsJson), parseStringList(userIdsJson), parseStringList(emailsJson), file, message);
   }
 
   /** Crée des MP avec leur nom seul ; une MP du même nom déjà présente est réutilisée. */

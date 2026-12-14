@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { buildMaterialsWorkbook } from './import/materials-export.js';
+import { buildMaterialsTable } from './import/materials-export.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmbeddingsService } from '../embeddings/embeddings.service.js';
 import { RegulationsService } from '../regulations/regulations.service.js';
@@ -201,14 +201,14 @@ export class MaterialsService {
     }
   }
 
-  async exportWorkbook(teamId: string, ids: string[], columns: string[]): Promise<Buffer> {
+  async exportTable(teamId: string, ids: string[], columns: string[]) {
     const materials = await this.prisma.material.findMany({
       where: { teamId, ...(ids.length > 0 ? { id: { in: ids } } : {}) },
       include: { stocks: { orderBy: { id: 'asc' } } },
       orderBy: { name: 'asc' },
     });
     const custom = await this.prisma.materialColumn.findMany({ where: { teamId, kind: 'custom' }, select: { id: true, label: true } });
-    return buildMaterialsWorkbook(materials, columns, new Map(custom.map((c) => [c.id, c.label])));
+    return buildMaterialsTable(materials, columns, new Map(custom.map((c) => [c.id, c.label])));
   }
 
   /** Values of custom columns: only the team's custom columns; an empty value removes it. */

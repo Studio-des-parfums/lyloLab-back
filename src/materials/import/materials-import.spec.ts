@@ -112,9 +112,18 @@ describe('material import', () => {
     expect(mapped.sheets[0].columns.find((c) => c.header === 'Divers')?.target).toBe('ignore');
   });
 
+  it('exports CSV with one material per row, French decimals and quoted cells', async () => {
+    const { buildMaterialsCsv } = await import('./materials-export.js');
+    const csv = buildMaterialsCsv({
+      columns: [{ header: 'Nom', width: 32 }, { header: 'Prix', width: 18 }],
+      rows: [['Linalol; pur', 84.5], ['Iso E', '']],
+    }).toString('utf8');
+    expect(csv).toBe('\uFEFFNom;Prix\r\n"Linalol; pur";84,5\r\nIso E;');
+  });
+
   it('reads back its own export: facets and stocks one per line in a cell', async () => {
-    const { buildMaterialsWorkbook } = await import('./materials-export.js');
-    const buffer = await buildMaterialsWorkbook(
+    const { buildMaterialsTable, buildMaterialsWorkbook } = await import('./materials-export.js');
+    const buffer = await buildMaterialsWorkbook(buildMaterialsTable(
       [
         {
           name: 'Linalol', casNumber: '78-70-6', family: null, nature: 'synthetic', sensation: null, subjectivePower: null,
@@ -129,7 +138,7 @@ describe('material import', () => {
       ],
       ['field:casNumber', 'field:nature', 'facets', 'field:supplier', 'field:location', 'field:stock', 'field:pricePerKg', 'field:batchNumber', 'custom:col-prix'],
       new Map([['col-prix', 'Prix']]),
-    );
+    ));
     const { materials } = extractMaterials(await readTables('export.xlsx', buffer), {
       customColumns: [{ id: 'col-prix', label: 'Prix', description: null }],
     });
