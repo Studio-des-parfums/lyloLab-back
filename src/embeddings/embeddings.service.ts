@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/nestjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable, Logger, OnApplicationBootstrap, ServiceUnavailableException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -72,6 +73,7 @@ export class EmbeddingsService implements OnApplicationBootstrap {
 
   /** Filet de sécurité : rattrape toute écriture passée hors des déclencheurs. */
   @Cron('*/15 * * * *', { name: 'embeddings-sync' })
+  @Sentry.SentryCron('embeddings-sync', { schedule: { type: 'crontab', value: '*/15 * * * *' }, checkinMargin: 5, maxRuntime: 30 })
   scheduledSync() {
     if (!this.enabled) return;
     return this.enqueue(() => this.syncMaterials());
@@ -92,7 +94,10 @@ export class EmbeddingsService implements OnApplicationBootstrap {
 
   /** Une synchronisation à la fois ; une erreur est journalisée sans interrompre les suivantes. */
   private enqueue(job: () => Promise<unknown>) {
-    this.running = this.running.then(job).catch((err) => this.logger.error(`Synchronisation en échec : ${(err as Error).message}`));
+    this.running = this.running.then(job).catch((err) => {
+      this.logger.error(`Synchronisation en échec : ${(err as Error).message}`);
+      Sentry.captureException(err);
+    });
     return this.running;
   }
 

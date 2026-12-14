@@ -1,3 +1,4 @@
+import { SentryCron } from '@sentry/nestjs';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { MailService } from '../mail/mail.service.js';
@@ -60,6 +61,7 @@ export class StabilityRemindersService {
   ) {}
 
   @Cron('0 8 * * *', { timeZone: TIME_ZONE, name: 'stability-reminders' })
+  @SentryCron('stability-reminders', { schedule: { type: 'crontab', value: '0 8 * * *' }, timezone: TIME_ZONE, checkinMargin: 30, maxRuntime: 30 })
   async sendDaily() {
     if (!this.mail.configured) {
       this.logger.warn('Rappels de stabilité non envoyés : email non configuré.');
