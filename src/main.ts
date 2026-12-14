@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module.js';
+import { SentryConsoleLogger } from './common/sentry-logger.js';
 import { assertAuthConfigured } from './auth/sdp-session.js';
 import { applyMigrations, loadMigrations, prismaMigrationConnection } from './migrations/migrations.js';
 import { PrismaService } from './prisma/prisma.service.js';
@@ -9,7 +10,7 @@ import { syncOfficialRegulations } from './regulations/regulation-sync.js';
 
 async function bootstrap() {
   assertAuthConfigured();
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { logger: new SentryConsoleLogger() });
   // Schéma à jour avant d'accepter des requêtes.
   const applied = await applyMigrations(prismaMigrationConnection(app.get(PrismaService)), loadMigrations());
   if (applied.length > 0) console.log(`Migrations appliquées : ${applied.join(', ')}`);
