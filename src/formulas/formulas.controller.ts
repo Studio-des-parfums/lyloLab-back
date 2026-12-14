@@ -21,6 +21,20 @@ import { UpdateFormulaStatusDto } from './dto/update-formula-status.dto.js';
 import { UpdateSharingDto } from './dto/update-sharing.dto.js';
 import type { FormulaScope } from './formula-access.js';
 
+/** Liste JSON de chaînes envoyée en multipart (identifiants, adresses). */
+function parseIdList(json: string | undefined): string[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(json ?? '[]');
+  } catch {
+    throw new BadRequestException('Destinataires illisibles.');
+  }
+  if (!Array.isArray(list) || !list.every((u): u is string => typeof u === 'string')) {
+    throw new BadRequestException('Destinataires illisibles.');
+  }
+  return list;
+}
+
 const SCOPES: FormulaScope[] = ['mine', 'shared', 'team', 'all'];
 
 @Controller('formulas')
@@ -31,6 +45,21 @@ export class FormulasController {
   ) {}
 
   /** Envoie le PDF de la formule (multipart : file, userIds et emails externes en JSON, message facultatif). */
+  /** Une ou plusieurs formules en PDF, CSV, Excel ou ZIP (généré par le dashboard). */
+  @Post('send-file')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FORMULA_PDF_BYTES } }))
+  sendFile(
+    @CurrentUser() user: AuthUser,
+    @UploadedFile() file: { buffer: Buffer; originalname: string } | undefined,
+    @Body('formulaIds') formulaIdsJson?: string,
+    @Body('userIds') userIdsJson?: string,
+    @Body('emails') emailsJson?: string,
+    @Body('message') message?: string,
+  ) {
+    if (!file) throw new BadRequestException('Aucun fichier reçu.');
+    return this.pdfMail.sendFile(user, parseIdList(formulaIdsJson), parseIdList(userIdsJson), parseIdList(emailsJson), file, message);
+  }
+
   @Post(':id/send-pdf')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FORMULA_PDF_BYTES } }))
   sendPdf(
@@ -42,19 +71,7 @@ export class FormulasController {
     @Body('message') message?: string,
   ) {
     if (!file) throw new BadRequestException('Aucun PDF reçu.');
-    const parseList = (json: string | undefined): string[] => {
-      let list: unknown;
-      try {
-        list = JSON.parse(json ?? '[]');
-      } catch {
-        throw new BadRequestException('Destinataires illisibles.');
-      }
-      if (!Array.isArray(list) || !list.every((u): u is string => typeof u === 'string')) {
-        throw new BadRequestException('Destinataires illisibles.');
-      }
-      return list;
-    };
-    return this.pdfMail.send(user, id, parseList(userIdsJson), parseList(emailsJson), file.buffer, message);
+    return this.pdfMail.send(user, id, parseIdList(userIdsJson), parseIdList(emailsJson), file.buffer, message);
   }
 
   @Get()
