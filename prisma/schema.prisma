@@ -293,6 +293,8 @@ model FormulaLine {
   grams    Float?
   /// Nom de la matière propre à cette formule (renommage local) ; null = nom de la bibliothèque.
   displayName String? @map("display_name")
+  /// Commentaire libre sur la ligne (repris dans les partages PDF, CSV, Excel).
+  comment     String?
   /// Lot choisi pour cette ligne (prix/kg utilisé) ; null si aucun.
   stockId  Int?           @map("stock_id")
   stock    MaterialStock? @relation(fields: [stockId], references: [id], onDelete: SetNull)
