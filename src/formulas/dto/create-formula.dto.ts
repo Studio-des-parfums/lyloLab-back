@@ -37,6 +37,12 @@ export class CreateFormulaLineDto {
   @IsString()
   replacesMaterialName?: string | null;
 
+  /** Nom de la matière propre à cette formule ; null = nom de la bibliothèque. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  displayName?: string | null;
+
   /** Quantité pesée (g), saisie à la main : base du coût. */
   @IsOptional()
   @IsNumber()
