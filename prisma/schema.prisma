@@ -291,6 +291,8 @@ model FormulaLine {
   material Material @relation(fields: [materialId], references: [id])
   /// Quantité pesée en grammes, saisie à la main ; base du coût.
   grams    Float?
+  /// Nom de la matière propre à cette formule (renommage local) ; null = nom de la bibliothèque.
+  displayName String? @map("display_name")
   /// Lot choisi pour cette ligne (prix/kg utilisé) ; null si aucun.
   stockId  Int?           @map("stock_id")
   stock    MaterialStock? @relation(fields: [stockId], references: [id], onDelete: SetNull)
