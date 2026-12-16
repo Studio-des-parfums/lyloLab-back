@@ -43,6 +43,12 @@ export class CreateFormulaLineDto {
   @MaxLength(200)
   displayName?: string | null;
 
+  /** Commentaire libre sur la ligne. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  comment?: string | null;
+
   /** Quantité pesée (g), saisie à la main : base du coût. */
   @IsOptional()
   @IsNumber()
