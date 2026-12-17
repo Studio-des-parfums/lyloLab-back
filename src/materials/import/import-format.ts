@@ -7,7 +7,9 @@ import { FACETS } from '../../ai/formula-changes.js';
  */
 export type ImportFieldKey =
   | 'name'
+  | 'mpNumber'
   | 'casNumber'
+  | 'femaNumber'
   | 'family'
   | 'nature'
   | 'sensation'
@@ -44,7 +46,14 @@ export const IMPORT_FIELDS: ImportField[] = [
     aliases: ['Nom', 'Name', 'Matière première', 'Matière', 'MP', 'Ingrédient', 'Produit', 'Désignation', 'Raw material'],
     hint: "Une matière déjà présente sous le même nom est mise à jour au lieu d'être recréée.",
   },
+  {
+    key: 'mpNumber',
+    label: 'N° MP',
+    aliases: ['N° MP', 'No MP', 'Numéro MP', 'Numéro de MP', 'Num MP', 'Code MP', 'Réf MP', 'Référence MP', 'MP number'],
+    hint: 'numéro interne de la matière, unique ; une matière déjà présente avec ce numéro est mise à jour',
+  },
   { key: 'casNumber', label: 'N° CAS', aliases: ['CAS', 'N° CAS', 'Numéro CAS', 'CAS number', 'CAS No'], hint: 'ex. 78-70-6' },
+  { key: 'femaNumber', label: 'N° FEMA', aliases: ['FEMA', 'N° FEMA', 'No FEMA', 'Numéro FEMA', 'FEMA number', 'FEMA No', 'FEMA GRAS'], hint: 'ex. 2635' },
   { key: 'family', label: 'Famille', aliases: ['Famille', 'Famille olfactive', 'Family'] },
   { key: 'nature', label: 'Nature', aliases: ['Nature', 'Origine', 'Type'], hint: 'Naturelle, Bio, Naturidentique ou Synthétique' },
   {
