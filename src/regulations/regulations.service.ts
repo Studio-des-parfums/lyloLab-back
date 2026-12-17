@@ -1,6 +1,5 @@
 import { Prisma } from '@prisma/client';
 import {
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -23,6 +22,8 @@ export interface RegulationSummary {
   country: string | null;
   effectiveFrom: Date | null;
   status: string;
+  /** Source links entered by hand. */
+  links: { title: string; url: string }[];
   materialCount: number;
 }
 
@@ -34,6 +35,8 @@ export interface RegulationDetail extends RegulationSummary {
     maxPercent: number | null;
     detail: string | null;
     note: string | null;
+    /** "manual" when entered by hand, "sync" when computed from the material. */
+    origin: string;
     /** IFRA regulations: the Standard the material is linked to. */
     ifra: IfraEntry | null;
   }[];
@@ -62,6 +65,33 @@ export interface RegulationDetail extends RegulationSummary {
   }[];
 }
 
+/** Stored links, cleaned: only those with an http(s) url. */
+const linksOf = (value: unknown): { title: string; url: string }[] =>
+  (Array.isArray(value) ? value : []).flatMap((l) =>
+    l && typeof l === 'object' && typeof (l as { url?: unknown }).url === 'string'
+      ? [{ title: String((l as { title?: unknown }).title ?? ''), url: (l as { url: string }).url }]
+      : [],
+  );
+
+/** Fields of a create / update request, trimmed, ready for Prisma. */
+const infoData = (dto: UpdateRegulationDto) => ({
+  ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+  ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
+  ...(dto.continent !== undefined ? { continent: dto.continent.trim() || null } : {}),
+  ...(dto.country !== undefined ? { country: dto.country.trim() || null } : {}),
+  ...(dto.status !== undefined ? { status: dto.status } : {}),
+  ...(dto.effectiveFrom !== undefined
+    ? { effectiveFrom: dto.effectiveFrom ? new Date(dto.effectiveFrom) : null }
+    : {}),
+  ...(dto.links !== undefined
+    ? {
+        links: dto.links
+          .map((l) => ({ title: l.title?.trim() ?? '', url: l.url.trim() }))
+          .filter((l) => l.url),
+      }
+    : {}),
+});
+
 /** Regulations visible to a team: the official ones and its own. */
 const visibleTo = (teamId: string) => ({ OR: [{ teamId: null }, { teamId }] });
 
@@ -75,7 +105,11 @@ export class RegulationsService {
       orderBy: [{ createdAt: 'asc' }],
       include: {
         // Entries are counted for this team's materials only.
-        _count: { select: { entries: { where: { material: { teamId } } } } },
+        _count: {
+          select: {
+            entries: { where: { material: { teamId }, origin: { not: 'removed' } } },
+          },
+        },
       },
     });
     return regulations.map((r) => ({
@@ -87,6 +121,7 @@ export class RegulationsService {
       country: r.country,
       effectiveFrom: r.effectiveFrom,
       status: r.status,
+      links: linksOf(r.links),
       materialCount: r._count.entries,
     }));
   }
@@ -96,7 +131,8 @@ export class RegulationsService {
       where: { id, ...visibleTo(teamId) },
       include: {
         entries: {
-          where: { material: { teamId } },
+          // "removed" rows only hide a computed status the team took out.
+          where: { material: { teamId }, origin: { not: 'removed' } },
           include: { material: { select: { name: true } } },
           orderBy: { material: { name: 'asc' } },
         },
@@ -129,6 +165,7 @@ export class RegulationsService {
       country: r.country,
       effectiveFrom: r.effectiveFrom,
       status: r.status,
+      links: linksOf(r.links),
       materialCount: r.entries.length,
       materials: r.entries.map((e) => ({
         materialId: e.materialId,
@@ -137,6 +174,7 @@ export class RegulationsService {
         maxPercent: e.maxPercent,
         detail: e.detail,
         note: e.note,
+        origin: e.origin,
         ifra: (e.ifra as IfraEntry | null) ?? null,
       })),
       ifraStandards: ifraStandards.map((s) => ({
@@ -148,10 +186,19 @@ export class RegulationsService {
     };
   }
 
-  /** Limits of every custom regulation, used to check formulas. */
+  /**
+   * Limits entered by hand, used to check formulas: every entry of the team's
+   * custom regulations, and the manual entries added to official ones.
+   */
   async customLimits(teamId: string) {
     const entries = await this.prisma.regulationEntry.findMany({
-      where: { regulation: { teamId }, maxPercent: { not: null } },
+      where: {
+        maxPercent: { not: null },
+        OR: [
+          { regulation: { teamId } },
+          { regulation: { teamId: null }, origin: 'manual', material: { teamId } },
+        ],
+      },
       select: {
         materialId: true,
         maxPercent: true,
@@ -256,60 +303,41 @@ export class RegulationsService {
     return syncOfficialRegulations(this.prisma, teamId, materialIds);
   }
 
-  private async findCustom(teamId: string, id: string) {
+  async create(teamId: string, dto: CreateRegulationDto) {
+    const r = await this.prisma.regulation.create({
+      data: { teamId, ...infoData(dto), name: dto.name.trim() },
+    });
+    return this.findOne(teamId, r.id);
+  }
+
+  /** Every visible regulation can be edited, the official ones included. */
+  async update(teamId: string, id: string, dto: UpdateRegulationDto) {
+    await this.findVisible(teamId, id);
+    await this.prisma.regulation.update({ where: { id }, data: infoData(dto) });
+    return this.findOne(teamId, id);
+  }
+
+  async remove(teamId: string, id: string) {
+    await this.findVisible(teamId, id);
+    await this.prisma.regulation.delete({ where: { id } });
+  }
+
+  /** A regulation the team can change: any visible one. */
+  private async findVisible(teamId: string, id: string) {
     const regulation = await this.prisma.regulation.findFirst({
       where: { id, ...visibleTo(teamId) },
     });
     if (!regulation)
       throw new NotFoundException(`Réglementation "${id}" introuvable`);
-    if (regulation.teamId === null) {
-      throw new ForbiddenException(
-        'Les réglementations officielles se mettent à jour depuis les fiches des matières.',
-      );
-    }
     return regulation;
   }
 
-  async create(teamId: string, dto: CreateRegulationDto) {
-    const r = await this.prisma.regulation.create({
-      data: {
-        teamId,
-        name: dto.name.trim(),
-        description: dto.description?.trim() || null,
-        continent: dto.continent?.trim() || null,
-        country: dto.country?.trim() || null,
-      },
-    });
-    return this.findOne(teamId, r.id);
-  }
-
-  async update(teamId: string, id: string, dto: UpdateRegulationDto) {
-    await this.findCustom(teamId, id);
-    await this.prisma.regulation.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.description !== undefined
-          ? { description: dto.description.trim() || null }
-          : {}),
-        ...(dto.continent !== undefined
-          ? { continent: dto.continent.trim() || null }
-          : {}),
-        ...(dto.country !== undefined
-          ? { country: dto.country.trim() || null }
-          : {}),
-      },
-    });
-    return this.findOne(teamId, id);
-  }
-
-  async remove(teamId: string, id: string) {
-    await this.findCustom(teamId, id);
-    await this.prisma.regulation.delete({ where: { id } });
-  }
-
+  /**
+   * Adds or edits a material entered by hand. On an official regulation the
+   * manual entry replaces the computed one, and the sync leaves it alone.
+   */
   async upsertEntry(teamId: string, id: string, dto: UpsertEntryDto) {
-    await this.findCustom(teamId, id);
+    await this.findVisible(teamId, id);
     const material = await this.prisma.material.findFirst({
       where: { id: dto.materialId, teamId },
     });
@@ -321,6 +349,8 @@ export class RegulationsService {
       status: maxPercent === 0 ? 'Interdite' : `Max ${maxPercent} %`,
       note: dto.note?.trim() || null,
       origin: 'manual',
+      // The limit entered by hand replaces the IFRA Standard's limits.
+      ifra: Prisma.DbNull,
     };
     await this.prisma.regulationEntry.upsert({
       where: {
@@ -335,11 +365,27 @@ export class RegulationsService {
     return this.findOne(teamId, id);
   }
 
+  /**
+   * Removes a material. On an official regulation the row is kept as
+   * "removed", so the sync does not bring the computed status back.
+   */
   async removeEntry(teamId: string, id: string, materialId: string) {
-    await this.findCustom(teamId, id);
-    await this.prisma.regulationEntry.deleteMany({
-      where: { regulationId: id, materialId },
-    });
+    const regulation = await this.findVisible(teamId, id);
+    if (regulation.teamId === null) {
+      await this.prisma.regulationEntry.updateMany({
+        where: { regulationId: id, materialId, material: { teamId } },
+        data: {
+          origin: 'removed',
+          status: 'Retirée',
+          maxPercent: null,
+          ifra: Prisma.DbNull,
+        },
+      });
+    } else {
+      await this.prisma.regulationEntry.deleteMany({
+        where: { regulationId: id, materialId, material: { teamId } },
+      });
+    }
     return this.findOne(teamId, id);
   }
 }

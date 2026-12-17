@@ -321,6 +321,8 @@ model Regulation {
   // How its substance list applies to materials: "declare" (label above a
   // threshold) or "ban". Null when the regulation has a dedicated rule.
   substanceRule String?   @map("substance_rule")
+  // Source links entered by hand: [{ title, url }].
+  links         Json      @default("[]")
   createdAt     DateTime  @default(now()) @map("created_at")
 
   entries    RegulationEntry[]
