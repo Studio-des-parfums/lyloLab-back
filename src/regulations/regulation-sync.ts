@@ -124,7 +124,8 @@ export async function syncOfficialRegulations(
         materialId: { in: materials.map((m) => m.id) },
       },
     }),
-    prisma.regulationEntry.createMany({ data: rows }),
+    // Manual entries win over the computed ones: skip their duplicates.
+    prisma.regulationEntry.createMany({ data: rows, skipDuplicates: true }),
   ]);
   return rows.length;
 }

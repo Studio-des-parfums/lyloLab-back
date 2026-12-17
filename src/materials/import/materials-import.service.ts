@@ -36,7 +36,9 @@ type TextField = Exclude<
   'name' | 'nature' | 'subjectivePower' | 'ifraLimit' | 'allergens' | 'supplier' | 'location' | 'stock' | 'pricePerKg' | 'batchNumber' | 'waterBase'
 >;
 const TEXT_FIELDS: TextField[] = [
+  'mpNumber',
   'casNumber',
+  'femaNumber',
   'family',
   'sensation',
   'adjacentNote',
@@ -484,7 +486,9 @@ const stocksText = (stocks: StockLike[]) => stocks.map(stockText).sort().join('\
 interface ExistingMaterial {
   id: string;
   name: string;
+  mpNumber: string | null;
   casNumber: string | null;
+  femaNumber: string | null;
   family: string | null;
   sensation: string | null;
   nature: string | null;
@@ -635,7 +639,7 @@ export class MaterialsImportService {
     const existing: ExistingMaterial[] = await this.prisma.material.findMany({
       where: { teamId },
       select: {
-        id: true, name: true, casNumber: true, family: true, sensation: true, nature: true, subjectivePower: true,
+        id: true, name: true, mpNumber: true, casNumber: true, femaNumber: true, family: true, sensation: true, nature: true, subjectivePower: true,
         ifraCat4: true, allergens: true, adjacentNote: true, regulation: true, freeNote: true, visualAspect: true,
         flashPoint: true, physicochemicalState: true, waterBase: true, regulatory: true, descriptors: true,
         customFields: true,
@@ -644,13 +648,21 @@ export class MaterialsImportService {
     });
     const existingByName = new Map(existing.map((m) => [nameKey(m.name), m]));
     const existingById = new Map(existing.map((m) => [m.id, m]));
+    const existingByNumber = new Map(
+      existing.filter((m) => m.mpNumber).map((m) => [m.mpNumber!.trim().toLowerCase(), m]),
+    );
     const customLabels = new Map(customColumns.map((c) => [c.id, c.label]));
     const aliasOf = new Map(Object.entries(aliases).map(([name, id]) => [nameKey(name), id]));
     /** Ours for a material of the file: confirmed alias, then same name. */
     const matchOf = (material: ImportedMaterial) => {
       const alias = aliasOf.get(nameKey(material.name));
       if (alias === 'new') return undefined;
-      return (alias ? existingById.get(alias.split(':')[0]) : undefined) ?? existingByName.get(nameKey(material.name));
+      return (
+        (alias ? existingById.get(alias.split(':')[0]) : undefined) ??
+        // Same MP number: same material, even under another name.
+        (material.text.mpNumber ? existingByNumber.get(material.text.mpNumber.trim().toLowerCase()) : undefined) ??
+        existingByName.get(nameKey(material.name))
+      );
     };
     const renames = (material: ImportedMaterial) => aliasOf.get(nameKey(material.name))?.endsWith(':rename') ?? false;
 
@@ -693,10 +705,12 @@ export class MaterialsImportService {
         if (match ? !fields : !createNames.has(nameKey(material.name))) continue;
         try {
           if (match) {
-            await this.save(teamId, acceptedPart(material, fields!), match, fields!.has('name') ? material.name : undefined);
+            const skipped = await this.save(teamId, acceptedPart(material, fields!), match, fields!.has('name') ? material.name : undefined);
+            if (skipped) errors.push({ ref: material.refs[0], message: skipped });
             done.updatedFields += fields!.size;
           } else {
-            await this.save(teamId, material, undefined);
+            const skipped = await this.save(teamId, material, undefined);
+            if (skipped) errors.push({ ref: material.refs[0], message: skipped });
             done.created++;
           }
         } catch (err) {
@@ -814,7 +828,8 @@ export class MaterialsImportService {
     material: ImportedMaterial,
     match: { id: string; descriptors: unknown; regulatory: unknown; customFields: unknown } | undefined,
     rename?: string,
-  ) {
+  ): Promise<string | null> {
+    let skipped: string | null = null;
     const regulatory: Record<string, unknown> = { ...((match?.regulatory as object | null) ?? {}) };
     if (material.ifraLimit) regulatory.ifraLimit = material.ifraLimit;
     if (material.allergens) {
@@ -824,9 +839,22 @@ export class MaterialsImportService {
     const hasRegulatory = Object.keys(regulatory).length > 0;
     const hasCustom = Object.keys(material.custom).length > 0;
 
+    // An MP number already given to another material is left out, not an error.
+    const text = { ...material.text };
+    if (text.mpNumber) {
+      const owner = await this.prisma.material.findFirst({
+        where: { teamId, mpNumber: text.mpNumber, ...(match ? { id: { not: match.id } } : {}) },
+        select: { name: true },
+      });
+      if (owner) {
+        delete text.mpNumber;
+        skipped = `N° MP ${material.text.mpNumber} déjà utilisé par « ${owner.name} » : numéro non repris pour « ${material.name} ».`;
+      }
+    }
+
     // Fields missing from the file never erase what is already known.
     const data = {
-      ...material.text,
+      ...text,
       ...(material.nature ? { nature: material.nature } : {}),
       ...(material.subjectivePower !== undefined ? { subjectivePower: material.subjectivePower } : {}),
       ...(material.waterBase !== undefined ? { waterBase: material.waterBase } : {}),
@@ -873,5 +901,6 @@ export class MaterialsImportService {
         },
       });
     }
+    return skipped;
   }
 }

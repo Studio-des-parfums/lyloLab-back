@@ -110,8 +110,14 @@ export class MaterialsService {
         where: { id },
         data: {
           ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.mpNumber !== undefined
+            ? { mpNumber: cleanText(dto.mpNumber) ?? null }
+            : {}),
           ...(dto.casNumber !== undefined
             ? { casNumber: cleanText(dto.casNumber) ?? null }
+            : {}),
+          ...(dto.femaNumber !== undefined
+            ? { femaNumber: cleanText(dto.femaNumber) ?? null }
             : {}),
           ...(dto.family !== undefined
             ? { family: cleanText(dto.family) ?? null }
@@ -193,8 +199,11 @@ export class MaterialsService {
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === 'P2002'
       ) {
+        const target = String((err.meta as { target?: unknown } | undefined)?.target ?? '');
         throw new ConflictException(
-          `Une matière première nommée "${dto.name}" existe déjà.`,
+          target.includes('mp_number') || target.includes('mpNumber')
+            ? `Le N° MP "${dto.mpNumber}" est déjà utilisé par une autre matière première.`
+            : `Une matière première nommée "${dto.name}" existe déjà.`,
         );
       }
       throw err;

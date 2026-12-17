@@ -2,6 +2,8 @@ import { ArrayUnique, IsArray, IsIn, IsOptional, IsString, MaxLength, MinLength 
 
 /** Material fields a column can show (keys shared with the front's table). */
 export const MATERIAL_COLUMN_FIELDS = [
+  'mpNumber',
+  'femaNumber',
   'type',
   'cas',
   'family',

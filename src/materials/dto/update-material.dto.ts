@@ -24,9 +24,18 @@ export class UpdateMaterialDto {
   @MinLength(1)
   name?: string;
 
+  /** Individual MP number; empty clears it. */
+  @IsOptional()
+  @IsString()
+  mpNumber?: string | null;
+
   @IsOptional()
   @IsString()
   casNumber?: string | null;
+
+  @IsOptional()
+  @IsString()
+  femaNumber?: string | null;
 
   @IsOptional()
   @IsString()

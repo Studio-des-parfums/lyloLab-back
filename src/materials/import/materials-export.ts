@@ -6,7 +6,9 @@ export type ExportColumn = string;
 
 export interface ExportMaterial {
   name: string;
+  mpNumber: string | null;
   casNumber: string | null;
+  femaNumber: string | null;
   family: string | null;
   nature: string | null;
   sensation: string | null;

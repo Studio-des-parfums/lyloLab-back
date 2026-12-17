@@ -92,7 +92,11 @@ model DashboardLayout {
 
 model Material {
   id              String  @id @default(uuid())
+  // Individual MP number of the team, entered by hand or imported.
+  mpNumber        String? @map("mp_number")
   casNumber       String? @map("cas_number")
+  // FEMA number (flavour substances), entered by hand or imported.
+  femaNumber      String? @map("fema_number")
   name            String
   family          String?
   sensation       String? @db.Text
@@ -141,6 +145,7 @@ model Material {
   team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
 
   @@unique([teamId, name])
+  @@unique([teamId, mpNumber])
   @@map("materials")
 }
 
@@ -321,6 +326,8 @@ model Regulation {
   // How its substance list applies to materials: "declare" (label above a
   // threshold) or "ban". Null when the regulation has a dedicated rule.
   substanceRule String?   @map("substance_rule")
+  // Source links entered by hand: [{ title, url }].
+  links         Json      @default("[]")
   createdAt     DateTime  @default(now()) @map("created_at")
 
   entries    RegulationEntry[]
